@@ -1,0 +1,542 @@
+{% extends "base.html" %}
+
+{% block title %}Faculty Dashboard - MANIT Smart Attendance{% endblock %}
+
+{% block content %}
+<!-- Top Header & Navigation -->
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 12px;">
+  <div>
+    <h2 style="color: var(--primary); font-size: 1.65rem; font-weight: 800; margin-bottom: 2px;">
+      👨‍🏫 Faculty Attendance Dashboard
+    </h2>
+    <p style="color: var(--text-muted); font-size: 0.95rem;">
+      Faculty: <strong>{{ professor_name }}</strong> &bull; Dept. of Computer Science & Engineering &bull; MANIT Bhopal
+    </p>
+  </div>
+
+  <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <button type="button" class="btn btn-outline btn-sm" onclick="toggleWifiModal(true)">
+      📶 Wi-Fi Settings
+    </button>
+    <a href="{{ url_for('history') }}" class="btn btn-outline btn-sm">
+      📁 Past Sessions & Reports
+    </a>
+  </div>
+</div>
+
+<!-- Wi-Fi Configuration Modal -->
+<div id="wifi-settings-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.65); z-index: 1000; align-items: center; justify-content: center; padding: 20px;">
+  <div class="card" style="max-width: 540px; width: 100%; margin: 0; border-top: 5px solid var(--accent); box-shadow: var(--shadow-lg);">
+    <div class="card-header">
+      <h3 class="card-title">📶 Classroom Wi-Fi Configuration</h3>
+      <button type="button" onclick="toggleWifiModal(false)" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: var(--text-muted);">✕</button>
+    </div>
+
+    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+      Only devices connected to this Wi-Fi network and IP range will be allowed to access the attendance system.
+    </p>
+
+    <form id="wifi-config-form">
+      <div class="form-group">
+        <label class="form-label" for="cfg-wifi-ssid">Wi-Fi Network Name (SSID)</label>
+        <input id="cfg-wifi-ssid" type="text" class="form-control" value="{{ wifi_info.wifi_ssid }}" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="cfg-wifi-password">Wi-Fi Password</label>
+        <input id="cfg-wifi-password" type="text" class="form-control" value="{{ wifi_info.wifi_password }}" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="cfg-allowed-subnet">Allowed IP Address or Subnet (CIDR)</label>
+        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.0/24 or 192.168.43.0/24" value="{{ wifi_info.configured_network }}">
+        <small class="form-help">Leave blank to automatically allow your active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
+      </div>
+
+      <div style="background: #F8FAFC; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 1.25rem; font-size: 0.85rem;">
+        <div>Server Wi-Fi IP: <strong style="font-family: monospace; color: var(--primary);">http://{{ wifi_info.server_ip }}:5001</strong></div>
+        <div style="color: var(--text-muted); margin-top: 2px;">Share this URL with students connected to the Wi-Fi.</div>
+      </div>
+
+      <div style="display: flex; gap: 10px; justify-content: flex-end;">
+        <button type="button" class="btn btn-outline" onclick="toggleWifiModal(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-save-wifi">Save Wi-Fi Settings</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Subject Management Modal -->
+<div id="subject-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.65); z-index: 1000; align-items: center; justify-content: center; padding: 20px;">
+  <div class="card" style="max-width: 540px; width: 100%; margin: 0; border-top: 5px solid var(--accent); box-shadow: var(--shadow-lg);">
+    <div class="card-header">
+      <h3 class="card-title">📚 Manage Subject Codes</h3>
+      <button type="button" onclick="toggleSubjectModal(false)" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: var(--text-muted);">✕</button>
+    </div>
+
+    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+      Add, edit, or delete your subject codes. These codes are private to your account.
+    </p>
+
+    <!-- Add New Subject Form -->
+    <form id="add-subject-form" style="margin-bottom: 1.5rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-color);">
+      <h4 style="font-size: 0.9rem; color: var(--text-main); margin-bottom: 0.75rem;">Add New Subject</h4>
+      <div class="form-group">
+        <label class="form-label" for="new-subject-code">Subject Code</label>
+        <input id="new-subject-code" type="text" class="form-control" placeholder="e.g., CS-301" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="new-subject-name">Subject Name</label>
+        <input id="new-subject-name" type="text" class="form-control" placeholder="e.g., Computer Networks" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="new-subject-semester">Semester</label>
+        <input id="new-subject-semester" type="number" class="form-control" placeholder="e.g., 5" min="1" max="10" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Add Subject</button>
+    </form>
+
+    <!-- Existing Subjects List -->
+    <div>
+      <h4 style="font-size: 0.9rem; color: var(--text-main); margin-bottom: 0.75rem;">Your Subjects</h4>
+      <div id="subjects-list" style="max-height: 300px; overflow-y: auto;">
+        <!-- Subjects will be loaded here via JavaScript -->
+      </div>
+    </div>
+  </div>
+</div>
+
+    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+      Only devices connected to this Wi-Fi network and IP range will be allowed to access the attendance system.
+    </p>
+
+    <form id="wifi-config-form">
+      <div class="form-group">
+        <label class="form-label" for="cfg-wifi-ssid">Wi-Fi Network Name (SSID)</label>
+        <input id="cfg-wifi-ssid" type="text" class="form-control" value="{{ wifi_info.wifi_ssid }}" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="cfg-wifi-password">Wi-Fi Password</label>
+        <input id="cfg-wifi-password" type="text" class="form-control" value="{{ wifi_info.wifi_password }}" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="cfg-allowed-subnet">Allowed IP Address or Subnet (CIDR)</label>
+        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.0/24 or 192.168.43.0/24" value="{{ wifi_info.configured_network }}">
+        <small class="form-help">Leave blank to automatically allow your active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
+      </div>
+
+      <div style="background: #F8FAFC; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 1.25rem; font-size: 0.85rem;">
+        <div>Server Wi-Fi IP: <strong style="font-family: monospace; color: var(--primary);">http://{{ wifi_info.server_ip }}:5001</strong></div>
+        <div style="color: var(--text-muted); margin-top: 2px;">Share this URL with students connected to the Wi-Fi.</div>
+      </div>
+
+      <div style="display: flex; gap: 10px; justify-content: flex-end;">
+        <button type="button" class="btn btn-outline" onclick="toggleWifiModal(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-save-wifi">Save Wi-Fi Settings</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="grid-2">
+  <!-- Left Column: Session Controls & QR Presentation -->
+  <div>
+    <!-- Class Session Setup Card -->
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">⚙️ Class Session Setup</h3>
+        <span class="badge" style="background: #E0E7FF; color: #3730A3;">Academic Year 2026</span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="subject-select">Select Subject / Course:</label>
+        <select id="subject-select" class="form-control">
+          {% for subj in subjects %}
+            <option value="{{ subj.subject_id }}" data-code="{{ subj.subject_code }}" data-name="{{ subj.subject_name }}">
+              {{ subj.subject_code }} - {{ subj.subject_name }} (Sem {{ subj.semester }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <button id="btn-generate" class="btn btn-primary btn-lg" style="width: 100%;">
+        ⚡ Generate Dynamic Attendance QR Code
+      </button>
+
+      <!-- Subject Management Section -->
+      <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px dashed var(--border-color);">
+        <h4 style="font-size: 0.95rem; color: var(--text-main); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 6px;">
+          <span>📚</span> Manage Your Subjects
+        </h4>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+          Add, edit, or delete your subject codes for creating sessions.
+        </p>
+        <button type="button" class="btn btn-outline btn-sm" onclick="toggleSubjectModal(true)">
+          + Add New Subject
+        </button>
+      </div>
+
+      <!-- Active Session Details Banner -->
+      <div id="session-details-banner" style="display: none; margin-top: 1.25rem; padding: 1rem; background: #F1F5F9; border-radius: var(--radius-sm); border-left: 4px solid var(--accent);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <span style="font-size: 0.82rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Active Session Code</span>
+          <span id="display-session-code" class="badge-code">BR2601</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-main);">
+          <span>Subject:</span>
+          <strong id="display-subject-name">-</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-main); margin-top: 4px;">
+          <span>Generated At:</span>
+          <span id="display-created-at">-</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Projected Dynamic QR Code Card -->
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">📱 Projected QR Code</h3>
+        <span id="session-status-badge" class="badge badge-active" style="display: none;">Active (1m)</span>
+      </div>
+
+      <!-- Empty State -->
+      <div id="qr-empty-placeholder" class="qr-container">
+        <div style="font-size: 3rem; margin-bottom: 0.5rem; opacity: 0.4;">📸</div>
+        <p style="color: var(--text-muted); font-weight: 500;">No active lecture session.</p>
+        <p style="color: var(--text-light); font-size: 0.85rem; max-width: 280px; margin-top: 4px;">
+          Click "Generate Dynamic Attendance QR Code" above to project the 1-minute code on screen.
+        </p>
+      </div>
+
+      <!-- Active QR Display Section -->
+      <div id="qr-active-section" class="qr-container" style="display: none;">
+        <div id="qr-wrapper" class="qr-image-wrapper">
+          <img id="qr-img" src="" alt="Dynamic Session QR Code">
+          <div class="qr-expired-overlay">
+            <span style="font-size: 2.5rem; margin-bottom: 8px;">⏱️</span>
+            <h4 style="font-weight: 800; font-size: 1.15rem; color: #FCA5A5;">EXPIRED</h4>
+            <p style="font-size: 0.82rem; margin-top: 4px; color: #E2E8F0;">
+              1-minute attendance window has closed. Scans are no longer accepted.
+            </p>
+          </div>
+        </div>
+
+        <!-- Visual Countdown Clock -->
+        <div class="qr-timer-box">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
+              Expires In:
+            </span>
+            <div id="timer-display" class="timer-digits">01:00</div>
+          </div>
+
+          <div class="timer-progress-bar-wrap">
+            <div id="timer-progress" class="timer-progress-bar"></div>
+          </div>
+          <small style="color: var(--text-light); font-size: 0.75rem;">
+            Strict 1-minute anti-proxy validity
+          </small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Column: Live Attendees Feed (Green = Present, Red = Absent) -->
+  <div>
+    <div class="card" style="min-height: 540px; display: flex; flex-direction: column;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">👥 Real-Time Attendance Roster</h3>
+          <small style="color: var(--text-muted);">Auto-refreshes every 3 seconds with live Present/Absent status</small>
+        </div>
+        <a id="btn-export-csv" href="#" class="btn btn-success btn-sm" style="display: none;" target="_blank">
+          📥 Export CSV
+        </a>
+      </div>
+
+      <!-- Live Present / Absent Stat Boxes -->
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 1rem; background: #F8FAFC; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+        <div style="text-align: center;">
+          <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Enrolled</div>
+          <div id="stat-total-students" style="font-size: 1.35rem; font-weight: 800; color: var(--primary);">0</div>
+        </div>
+        <div style="text-align: center; border-left: 1px solid var(--border-color);">
+          <div style="font-size: 0.75rem; text-transform: uppercase; color: #047857; font-weight: 700;">🟢 Present</div>
+          <div id="stat-present-students" style="font-size: 1.35rem; font-weight: 800; color: #059669;">0</div>
+        </div>
+        <div style="text-align: center; border-left: 1px solid var(--border-color);">
+          <div style="font-size: 0.75rem; text-transform: uppercase; color: #DC2626; font-weight: 700;">🔴 Absent</div>
+          <div id="stat-absent-students" style="font-size: 1.35rem; font-weight: 800; color: #DC2626;">0</div>
+        </div>
+        <div style="text-align: center; border-left: 1px solid var(--border-color);">
+          <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Turnout</div>
+          <div id="stat-turnout-pct" style="font-size: 1.35rem; font-weight: 800; color: var(--primary);">0%</div>
+        </div>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div style="display: flex; gap: 8px; margin-bottom: 0.75rem;">
+        <button type="button" class="btn btn-sm btn-outline filter-btn active" data-filter="all" onclick="filterAttendees('all')">
+          All Students (<span id="filter-count-all">0</span>)
+        </button>
+        <button type="button" class="btn btn-sm btn-outline filter-btn" data-filter="present" onclick="filterAttendees('present')" style="color: #059669; border-color: #A7F3D0;">
+          🟢 Present (<span id="filter-count-present">0</span>)
+        </button>
+        <button type="button" class="btn btn-sm btn-outline filter-btn" data-filter="absent" onclick="filterAttendees('absent')" style="color: #DC2626; border-color: #FECACA;">
+          🔴 Absent (<span id="filter-count-absent">0</span>)
+        </button>
+      </div>
+
+      <!-- Live Roster Table -->
+      <div class="table-responsive" style="flex: 1; max-height: 380px; overflow-y: auto;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Roll No</th>
+              <th>Student Name</th>
+              <th>Live Status</th>
+              <th>Scan Time</th>
+            </tr>
+          </thead>
+          <tbody id="attendees-table-body">
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem 1rem;">
+                No active lecture session. Generate a QR code to begin real-time Present/Absent tracking.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Student Details & Roster Section -->
+<div class="card" style="margin-top: 1.5rem;">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">🎓 Registered Students Details & Master Roster</h3>
+      <small style="color: var(--text-muted);">Complete student directory and semester attendance eligibility</small>
+    </div>
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <input type="text" id="search-students" class="form-control" placeholder="🔍 Search by name or scholar no..." style="width: 260px; padding: 5px 10px; font-size: 0.85rem;" onkeyup="filterStudentsRoster()">
+      <span class="badge" style="background: #F1F5F9; color: var(--primary);">
+        {{ students_list|length }} Students Registered
+      </span>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table" id="students-roster-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Scholar Number</th>
+          <th>Roll No</th>
+          <th>Student Name</th>
+          <th>Email</th>
+          <th>Department</th>
+          <th>Attended / Total</th>
+          <th>Attendance %</th>
+          <th>Eligibility (75%)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students_list %}
+          <tr class="student-roster-row">
+            <td>{{ loop.index }}</td>
+            <td><strong style="font-family: monospace; color: var(--primary);">{{ s.scholar_number or 'N/A' }}</strong></td>
+            <td><span class="badge-code" style="font-size: 0.82rem; padding: 2px 6px;">{{ s.roll_number or (s.scholar_number or '')[-3:] }}</span></td>
+            <td><strong>{{ s.name }}</strong></td>
+            <td><small style="color: var(--text-muted);">{{ s.email }}</small></td>
+            <td>{{ s.department }}</td>
+            <td>{{ s.total_attended }} / {{ s.total_held }}</td>
+            <td>
+              <strong style="color: {% if s.percentage >= 75 %}#059669{% elif s.percentage >= 60 %}#D97706{% else %}#DC2626{% endif %};">
+                {{ s.percentage }}%
+              </strong>
+            </td>
+            <td>
+              {% if s.percentage >= 75 %}
+                <span class="badge" style="background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0;">✓ Eligible</span>
+              {% else %}
+                <span class="badge" style="background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA;">⚠️ Shortage</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="9" style="text-align: center; color: var(--text-muted); padding: 2rem;">No students registered yet.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Teacher Analytics Section -->
+<div class="card teacher-analytics-card" style="margin-top: 1.5rem;">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">📈 Faculty Attendance Analytics</h3>
+      <small style="color: var(--text-muted);">Sessions and student check-ins by subject</small>
+    </div>
+    <span class="badge" style="background: #F1F5F9; color: var(--primary);">Portfolio Overview</span>
+  </div>
+  <div class="teacher-chart-wrap">
+    <canvas id="teacher-analytics-chart" aria-label="Teacher attendance analytics chart"></canvas>
+  </div>
+  <p id="teacher-chart-empty" style="display: none; color: var(--text-muted); padding: 1.5rem; text-align: center;">
+    Analytics will appear after attendance sessions are generated.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function toggleWifiModal(show) {
+    const modal = document.getElementById('wifi-settings-modal');
+    modal.style.display = show ? 'flex' : 'none';
+  }
+
+  function toggleSubjectModal(show) {
+    const modal = document.getElementById('subject-modal');
+    modal.style.display = show ? 'flex' : 'none';
+    if (show) {
+      loadSubjectsList();
+    }
+  }
+
+  function filterStudentsRoster() {
+    const query = document.getElementById('search-students').value.toLowerCase();
+    const rows = document.querySelectorAll('.student-roster-row');
+    rows.forEach(r => {
+      const text = r.innerText.toLowerCase();
+      r.style.display = text.includes(query) ? '' : 'none';
+    });
+  }
+
+  async function loadSubjectsList() {
+    try {
+      const res = await fetch('/api/subjects');
+      const data = await res.json();
+      if (data.success) {
+        renderSubjectsList(data.subjects);
+      }
+    } catch (err) {
+      console.error('Failed to load subjects:', err);
+    }
+  }
+
+  function renderSubjectsList(subjects) {
+    const container = document.getElementById('subjects-list');
+    if (!subjects || subjects.length === 0) {
+      container.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No subjects added yet.</p>';
+      return;
+    }
+
+    container.innerHTML = subjects.map(subj => `
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); margin-bottom: 0.5rem; background: var(--card-bg);">
+        <div>
+          <strong style="color: var(--primary);">${subj.subject_code}</strong>
+          <small style="color: var(--text-muted); margin-left: 8px;">${subj.subject_name}</small>
+          <small style="color: var(--text-light); margin-left: 8px;">Sem ${subj.semester}</small>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline" onclick="deleteSubject(${subj.subject_id})" style="padding: 4px 8px; font-size: 0.75rem;">Delete</button>
+      </div>
+    `).join('');
+  }
+
+  async function deleteSubject(subjectId) {
+    if (!confirm('Are you sure you want to delete this subject?')) return;
+
+    try {
+      const res = await fetch(`/api/subjects/${subjectId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        loadSubjectsList();
+        // Refresh the main subject dropdown
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    } catch (err) {
+      alert('Network error deleting subject.');
+    }
+  }
+
+  document.getElementById('wifi-config-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btn-save-wifi');
+    btn.disabled = true;
+    btn.innerText = 'Saving...';
+
+    const payload = {
+      wifi_ssid: document.getElementById('cfg-wifi-ssid').value,
+      wifi_password: document.getElementById('cfg-wifi-password').value,
+      allowed_ip_or_subnet: document.getElementById('cfg-allowed-subnet').value
+    };
+
+    try {
+      const res = await fetch('/api/wifi-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('Wi-Fi configuration updated successfully!');
+        toggleWifiModal(false);
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    } catch (err) {
+      alert('Network error saving Wi-Fi settings.');
+    } finally {
+      btn.disabled = false;
+      btn.innerText = 'Save Wi-Fi Settings';
+    }
+  });
+
+  document.getElementById('add-subject-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    btn.innerText = 'Adding...';
+
+    const payload = {
+      subject_code: document.getElementById('new-subject-code').value.trim(),
+      subject_name: document.getElementById('new-subject-name').value.trim(),
+      semester: parseInt(document.getElementById('new-subject-semester').value)
+    };
+
+    try {
+      const res = await fetch('/api/subjects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('Subject added successfully!');
+        document.getElementById('add-subject-form').reset();
+        loadSubjectsList();
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    } catch (err) {
+      alert('Network error adding subject.');
+    } finally {
+      btn.disabled = false;
+      btn.innerText = 'Add Subject';
+    }
+  });
+</script>
+<script src="{{ url_for('static', filename='js/professor.js') }}"></script>
+{% endblock %}

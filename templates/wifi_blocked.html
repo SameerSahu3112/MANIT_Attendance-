@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Classroom Wi-Fi Required - MANIT Attendance</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📶</text></svg>">
+</head>
+<body style="background-color: #F8FAFC; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px;">
+  <div class="card" style="max-width: 580px; width: 100%; border-top: 5px solid #EF4444; box-shadow: var(--shadow-lg); padding: 2rem;">
+    <div style="text-align: center; margin-bottom: 1.5rem;">
+      <div style="font-size: 3.5rem; line-height: 1; margin-bottom: 12px;">📶</div>
+      <span class="badge badge-expired" style="font-size: 0.85rem; padding: 4px 12px;">Security Restriction</span>
+      <h2 style="color: var(--primary); font-size: 1.6rem; font-weight: 800; margin-top: 10px;">
+        Classroom Wi-Fi Required
+      </h2>
+      <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 6px;">
+        This attendance portal is strictly locked to the classroom Wi-Fi network to prevent remote proxy attendance.
+      </p>
+    </div>
+
+    <div style="background: #F1F5F9; border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
+      <h4 style="color: var(--primary); font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; font-weight: 700;">
+        Required Wi-Fi Connection Details:
+      </h4>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
+        <span style="color: var(--text-muted);">Wi-Fi Name (SSID):</span>
+        <strong style="color: var(--primary); font-family: monospace;">{{ info.wifi_ssid }}</strong>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
+        <span style="color: var(--text-muted);">Wi-Fi Password:</span>
+        <strong style="color: #047857; font-family: monospace;">{{ info.wifi_password if info.wifi_password else 'Open Network (No Password)' }}</strong>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
+        <span style="color: var(--text-muted);">Allowed Subnet:</span>
+        <span style="font-family: monospace; font-size: 0.88rem; color: var(--text-main);">{{ info.effective_subnet }}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem;">
+        <span style="color: var(--text-muted);">Your Detected IP:</span>
+        <span style="color: #DC2626; font-family: monospace; font-weight: 700;">{{ client_ip }} (Unauthorized)</span>
+      </div>
+    </div>
+
+    <div style="text-align: center;">
+      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+        Connect your device to the classroom Wi-Fi shown above, then click Retry.
+      </p>
+      <button onclick="window.location.reload();" class="btn btn-primary" style="width: 100%;">
+        🔄 Retry Connection
+      </button>
+    </div>
+  </div>
+</body>
+</html>
+
