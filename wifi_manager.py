@@ -11,7 +11,18 @@ def get_default_config():
         "wifi_password": "",
         "allowed_ip_or_subnet": "10.132.0.0/16",
         "enforce_wifi_restriction": True,
-        "allow_localhost": True
+        "allow_localhost": True,
+        "use_dhcp": True,
+        "ip_range": {
+            "start": "10.132.18.1",
+            "end": "10.132.19.250",
+            "subnet_mask": "255.255.0.0"
+        },
+        "gateway": "10.132.0.1",
+        "dns": [
+            "10.3.1.1",
+            "10.3.1.2"
+        ]
     }
 
 def load_wifi_config():
@@ -116,6 +127,16 @@ def get_effective_network():
             return ipaddress.ip_network(f"{octets[0]}.{octets[1]}.{octets[2]}.0/24", strict=False)
     return None
 
+def is_ip_in_range(ip_str, start_ip, end_ip):
+    """Check if an IP address is within the specified range."""
+    try:
+        ip = ipaddress.ip_address(ip_str)
+        start = ipaddress.ip_address(start_ip)
+        end = ipaddress.ip_address(end_ip)
+        return start <= ip <= end
+    except ValueError:
+        return False
+
 def is_client_allowed(remote_addr):
     """Validate whether client's IP is allowed by Wi-Fi rules."""
     config = load_wifi_config()
@@ -134,6 +155,15 @@ def is_client_allowed(remote_addr):
     if config.get("allow_localhost", True) and client_ip.is_loopback:
         return True, "Localhost allowed"
 
+    # Check if specific IP range is configured
+    ip_range = config.get("ip_range", {})
+    if ip_range and "start" in ip_range and "end" in ip_range:
+        if is_ip_in_range(remote_addr, ip_range["start"], ip_range["end"]):
+            return True, f"Client IP {remote_addr} in allowed range {ip_range['start']}-{ip_range['end']}"
+        else:
+            return False, f"Client IP {remote_addr} not in allowed range {ip_range['start']}-{ip_range['end']}"
+
+    # Fallback to subnet check if no IP range is configured
     net = get_effective_network()
     if net:
         if client_ip in net:
@@ -151,12 +181,23 @@ def get_network_summary():
     config = load_wifi_config()
     local_ip = get_local_ip()
     net = get_effective_network()
+    ip_range = config.get("ip_range", {})
+    
+    # Determine what to show as the effective subnet/range
+    if ip_range and "start" in ip_range and "end" in ip_range:
+        effective_range = f"{ip_range['start']}-{ip_range['end']}"
+    else:
+        effective_range = str(net) if net else "10.132.0.0/16"
+    
     return {
         "wifi_ssid": config.get("wifi_ssid", "MANIT"),
         "wifi_password": config.get("wifi_password", ""),
         "configured_network": config.get("allowed_ip_or_subnet") or (str(net) if net else "Auto LAN"),
-        "effective_subnet": str(net) if net else "10.132.0.0/16",
+        "effective_subnet": effective_range,
         "server_ip": local_ip,
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
-        "allow_localhost": config.get("allow_localhost", True)
+        "allow_localhost": config.get("allow_localhost", True),
+        "ip_range": ip_range,
+        "gateway": config.get("gateway", ""),
+        "dns": config.get("dns", [])
     }

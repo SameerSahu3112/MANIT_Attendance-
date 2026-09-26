@@ -33,9 +33,15 @@
         <strong style="color: #047857; font-family: monospace;">{{ info.wifi_password if info.wifi_password else 'Open Network (No Password)' }}</strong>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Allowed Subnet:</span>
+        <span style="color: var(--text-muted);">Allowed IP Range:</span>
         <span style="font-family: monospace; font-size: 0.88rem; color: var(--text-main);">{{ info.effective_subnet }}</span>
       </div>
+      {% if info.gateway %}
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
+        <span style="color: var(--text-muted);">Gateway:</span>
+        <span style="font-family: monospace; font-size: 0.88rem; color: var(--text-main);">{{ info.gateway }}</span>
+      </div>
+      {% endif %}
       <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem;">
         <span style="color: var(--text-muted);">Your Detected IP:</span>
         <span style="color: #DC2626; font-family: monospace; font-weight: 700;">{{ client_ip }} (Unauthorized)</span>
