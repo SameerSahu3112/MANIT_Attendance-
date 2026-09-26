@@ -24,6 +24,17 @@ app.config.from_object(Config)
 # x_for=1 trusts exactly one hop of X-Forwarded-For, which matches Render's setup.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
+# Ensure the database schema + seed data exist no matter how this app is
+# started. main.py's init_db() call only ran under `python main.py` (guarded
+# by `if __name__ == "__main__"`), so gunicorn (`gunicorn app:app`), which
+# imports this module directly, never created the tables in production.
+# CREATE TABLE IF NOT EXISTS makes this safe to call on every worker startup.
+try:
+    if not init_db():
+        print("[STARTUP ERROR] Database initialization failed at import time.")
+except Exception as _init_err:
+    print(f"[STARTUP ERROR] init_db() raised: {_init_err}")
+
 
 
 # -------------------------------------------------------------
