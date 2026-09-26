@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response
 import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from db import get_connection, init_db, parse_datetime
@@ -17,6 +18,11 @@ import wifi_manager
 
 app = Flask(__name__)
 app.config.from_object(Config)
+
+# Render (and most hosts) sit behind a reverse proxy, so request.remote_addr
+# would otherwise be the proxy's own internal IP instead of the real client's.
+# x_for=1 trusts exactly one hop of X-Forwarded-For, which matches Render's setup.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 
