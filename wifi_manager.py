@@ -148,7 +148,7 @@ def is_ip_in_range(ip_str, start_ip, end_ip):
         start = ipaddress.ip_address(start_ip)
         end = ipaddress.ip_address(end_ip)
         result = start <= ip <= end
-        print(f"[RANGE CHECK] IP {ip_str} in range {start_ip}-{end_ip}: {result}")
+        print(f"[RANGE CHECK] IP {ip_str} ({int(ip)}) in range {start_ip} ({int(start)}) - {end_ip} ({int(end)}): {result}")
         return result
     except ValueError as e:
         print(f"[RANGE CHECK ERROR] {e}")
@@ -180,6 +180,7 @@ def is_client_allowed(remote_addr):
     print(f"[WIFI CHECK] IP range config: {ip_range}")
     
     if ip_range and "start" in ip_range and "end" in ip_range:
+        print(f"[WIFI CHECK] Checking IP range: {ip_range['start']} to {ip_range['end']}")
         if is_ip_in_range(remote_addr, ip_range["start"], ip_range["end"]):
             return True, f"Client IP {remote_addr} in allowed range {ip_range['start']}-{ip_range['end']}"
         else:

@@ -47,19 +47,24 @@ def get_real_client_ip():
     if request.remote_addr in ['127.0.0.1', 'localhost', '::1']:
         return request.remote_addr
     
-    # First try X-Forwarded-For
+    # Try X-Forwarded-For first (most common for Render)
     xff = request.headers.get("X-Forwarded-For", "")
     if xff:
-        first_ip = xff.split(",")[0].strip()
-        if first_ip:
-            return first_ip
+        # X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
+        # The first one is the original client
+        ips = [ip.strip() for ip in xff.split(",")]
+        if ips and ips[0]:
+            print(f"[IP DETECTION] Using X-Forwarded-For first IP: {ips[0]}")
+            return ips[0]
     
     # Try X-Real-IP header (some proxies use this)
     real_ip = request.headers.get("X-Real-IP", "")
     if real_ip:
+        print(f"[IP DETECTION] Using X-Real-IP: {real_ip}")
         return real_ip.strip()
     
     # Fall back to remote_addr
+    print(f"[IP DETECTION] Using remote_addr: {request.remote_addr}")
     return request.remote_addr
 
 
