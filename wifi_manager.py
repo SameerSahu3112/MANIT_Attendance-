@@ -25,6 +25,7 @@ def load_wifi_config():
             data = json.load(f)
             config = get_default_config()
             config.update(data)
+            print(f"[DEBUG] Loaded wifi config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
             return config
     except Exception as e:
         print(f"[WIFI CONFIG ERROR] Failed to load {CONFIG_FILE}: {e}")

@@ -42,11 +42,19 @@ def get_real_client_ip():
     the original client, no matter how many internal hops a platform adds
     after it (which can vary and isn't something we can reliably guess).
     """
+    # First try X-Forwarded-For
     xff = request.headers.get("X-Forwarded-For", "")
     if xff:
         first_ip = xff.split(",")[0].strip()
         if first_ip:
             return first_ip
+    
+    # Try X-Real-IP header (some proxies use this)
+    real_ip = request.headers.get("X-Real-IP", "")
+    if real_ip:
+        return real_ip.strip()
+    
+    # Fall back to remote_addr
     return request.remote_addr
 
 
@@ -62,11 +70,20 @@ def restrict_to_classroom_network():
         return None
 
     client_ip = get_real_client_ip()
+    print(f"[DEBUG] Detected client IP: {client_ip}")
+    print(f"[DEBUG] X-Forwarded-For: {request.headers.get('X-Forwarded-For', 'none')}")
+    print(f"[DEBUG] X-Real-IP: {request.headers.get('X-Real-IP', 'none')}")
+    print(f"[DEBUG] remote_addr: {request.remote_addr}")
+    
     allowed, reason = wifi_manager.is_client_allowed(client_ip)
+    print(f"[DEBUG] Allowed: {allowed}, Reason: {reason}")
+    
     if allowed:
         return None
 
     info = wifi_manager.get_network_summary()
+    print(f"[DEBUG] Network info: {info}")
+    
     if request.path.startswith("/api/"):
         return jsonify({
             "success": False,
@@ -154,7 +171,22 @@ def password_matches(stored_password, supplied_password):
 def index():
     """Landing page featuring separate Professor and Student portals."""
     net_info = wifi_manager.get_network_summary()
+    print(f"[DEBUG] Index page - enforce_wifi_restriction: {net_info.get('enforce_wifi_restriction')}")
     return render_template("index.html", wifi_info=net_info)
+
+@app.route("/debug-wifi")
+def debug_wifi():
+    """Debug endpoint to check wifi configuration."""
+    config = wifi_manager.load_wifi_config()
+    client_ip = get_real_client_ip()
+    allowed, reason = wifi_manager.is_client_allowed(client_ip)
+    return jsonify({
+        "config": config,
+        "detected_ip": client_ip,
+        "allowed": allowed,
+        "reason": reason,
+        "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None
+    })
 
 
 # ----------------- Professor Auth Routes -----------------
