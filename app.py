@@ -42,6 +42,11 @@ def get_real_client_ip():
     the original client, no matter how many internal hops a platform adds
     after it (which can vary and isn't something we can reliably guess).
     """
+    # For local development/testing, prefer remote_addr to avoid proxy issues
+    # If running locally (localhost/127.0.0.1), use remote_addr
+    if request.remote_addr in ['127.0.0.1', 'localhost', '::1']:
+        return request.remote_addr
+    
     # First try X-Forwarded-For
     xff = request.headers.get("X-Forwarded-For", "")
     if xff:
