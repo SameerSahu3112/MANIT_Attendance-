@@ -14,8 +14,8 @@ def get_default_config():
         "allow_localhost": False,  # DISABLE LOCALHOST BY DEFAULT TO TEST
         "use_dhcp": True,
         "ip_range": {
-            "start": "10.132.18.1",
-            "end": "10.132.19.250",
+            "start": "10.132.9.1",
+            "end": "10.132.10.254",
             "subnet_mask": "255.255.0.0"
         },
         "gateway": "10.132.0.1",
