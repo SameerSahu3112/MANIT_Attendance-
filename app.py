@@ -190,7 +190,9 @@ def debug_wifi():
         "detected_ip": client_ip,
         "allowed": allowed,
         "reason": reason,
-        "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None
+        "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None,
+        "ip_range": config.get("ip_range", {}),
+        "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True)
     })
 
 

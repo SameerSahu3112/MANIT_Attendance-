@@ -27,20 +27,34 @@ def get_default_config():
 
 def load_wifi_config():
     """Load configuration from wifi_config.json or create default if not exists."""
-    if not os.path.exists(CONFIG_FILE):
-        config = get_default_config()
-        save_wifi_config(config)
-        return config
-    try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            config = get_default_config()
-            config.update(data)
-            print(f"[DEBUG] Loaded wifi config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
-            return config
-    except Exception as e:
-        print(f"[WIFI CONFIG ERROR] Failed to load {CONFIG_FILE}: {e}")
-        return get_default_config()
+    config = get_default_config()
+    
+    # Load from JSON file if exists
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                config.update(data)
+                print(f"[DEBUG] Loaded wifi config from file: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
+        except Exception as e:
+            print(f"[WIFI CONFIG ERROR] Failed to load {CONFIG_FILE}: {e}")
+    else:
+        print(f"[DEBUG] Config file not found, using defaults")
+    
+    # Override with environment variables if set (for Render/deployment)
+    if os.getenv("WIFI_ENFORCE_RESTRICTION"):
+        config["enforce_wifi_restriction"] = os.getenv("WIFI_ENFORCE_RESTRICTION").lower() in ["true", "1", "yes"]
+    if os.getenv("WIFI_IP_RANGE_START"):
+        if "ip_range" not in config:
+            config["ip_range"] = {}
+        config["ip_range"]["start"] = os.getenv("WIFI_IP_RANGE_START")
+    if os.getenv("WIFI_IP_RANGE_END"):
+        if "ip_range" not in config:
+            config["ip_range"] = {}
+        config["ip_range"]["end"] = os.getenv("WIFI_IP_RANGE_END")
+    
+    print(f"[DEBUG] Final config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, ip_range={config.get('ip_range')}")
+    return config
 
 def save_wifi_config(config):
     """Save Wi-Fi settings to wifi_config.json."""
