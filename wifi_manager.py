@@ -53,6 +53,41 @@ def get_local_ip():
         s.close()
     return ip
 
+def set_allowed_network_from_ip(client_ip, prefix_len=24):
+    """
+    Auto-detect the classroom's current network from a live request and
+    persist it as the allowed range - meant to be called with the
+    professor's IP at the moment they start a session, since they're
+    physically in the room. This removes the need to hand-configure
+    allowed_ip_or_subnet whenever the campus network's public IP changes.
+
+    Skips private/loopback/reserved IPs (e.g. testing from a home network
+    or localhost) so a stray non-classroom session doesn't lock everyone
+    else out. Returns (updated: bool, network_str_or_reason: str).
+    """
+    if not client_ip:
+        return False, "No client IP provided"
+
+    try:
+        ip_obj = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False, f"Invalid IP: {client_ip}"
+
+    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved or ip_obj.is_link_local:
+        return False, f"IP {client_ip} is private/local - not updating (likely testing off-campus)"
+
+    try:
+        network = ipaddress.ip_network(f"{client_ip}/{prefix_len}", strict=False)
+    except ValueError as e:
+        return False, f"Could not derive network: {e}"
+
+    config = load_wifi_config()
+    config["allowed_ip_or_subnet"] = str(network)
+    config["enforce_wifi_restriction"] = True
+    save_wifi_config(config)
+    return True, str(network)
+
+
 def get_effective_network():
     """Returns the effective ipaddress.IPv4Network for the Wi-Fi network."""
     config = load_wifi_config()
@@ -124,4 +159,3 @@ def get_network_summary():
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
         "allow_localhost": config.get("allow_localhost", True)
     }
-
