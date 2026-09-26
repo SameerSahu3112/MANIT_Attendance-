@@ -153,7 +153,7 @@ def get_network_summary():
     return {
         "wifi_ssid": config.get("wifi_ssid", "MANIT"),
         "wifi_password": config.get("wifi_password", ""),
-        "configured_network": config.get("10.132.0.0/16") or (str(net) if net else "Auto LAN"),
+        "configured_network": config.get("allowed_ip_or_subnet") or (str(net) if net else "Auto LAN"),
         "effective_subnet": str(net) if net else "10.132.0.0/16",
         "server_ip": local_ip,
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
