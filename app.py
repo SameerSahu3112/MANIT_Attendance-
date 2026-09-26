@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response
 import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from db import get_connection, init_db, parse_datetime
@@ -18,11 +17,6 @@ import wifi_manager
 
 app = Flask(__name__)
 app.config.from_object(Config)
-
-# Render (and most hosts) sit behind a reverse proxy, so request.remote_addr
-# would otherwise be the proxy's own internal IP instead of the real client's.
-# x_for=1 trusts exactly one hop of X-Forwarded-For, which matches Render's setup.
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # Ensure the database schema + seed data exist no matter how this app is
 # started. main.py's init_db() call only ran under `python main.py` (guarded
@@ -36,6 +30,26 @@ except Exception as _init_err:
     print(f"[STARTUP ERROR] init_db() raised: {_init_err}")
 
 
+def get_real_client_ip():
+    """
+    Return the original client's IP address.
+
+    Render (and most hosts) put the request through one or more internal
+    proxy hops before it reaches this app, so request.remote_addr alone is
+    just the last hop's own address, not the visitor's. Standard practice
+    is X-Forwarded-For: "client, hop1, hop2, ...", appended to left-to-right
+    as the request passes through each proxy - the FIRST entry is always
+    the original client, no matter how many internal hops a platform adds
+    after it (which can vary and isn't something we can reliably guess).
+    """
+    xff = request.headers.get("X-Forwarded-For", "")
+    if xff:
+        first_ip = xff.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    return request.remote_addr
+
+
 
 # -------------------------------------------------------------
 # Wi-Fi Gatekeeper Middleware
@@ -47,7 +61,8 @@ def restrict_to_classroom_network():
     if request.path.startswith("/static/") or request.path == "/favicon.ico":
         return None
 
-    allowed, reason = wifi_manager.is_client_allowed(request.remote_addr)
+    client_ip = get_real_client_ip()
+    allowed, reason = wifi_manager.is_client_allowed(client_ip)
     if allowed:
         return None
 
@@ -59,7 +74,7 @@ def restrict_to_classroom_network():
             "network_info": info
         }), 403
 
-    return render_template("wifi_blocked.html", info=info, client_ip=request.remote_addr), 403
+    return render_template("wifi_blocked.html", info=info, client_ip=client_ip), 403
 
 
 # -------------------------------------------------------------
