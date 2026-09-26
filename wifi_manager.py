@@ -133,13 +133,19 @@ def is_ip_in_range(ip_str, start_ip, end_ip):
         ip = ipaddress.ip_address(ip_str)
         start = ipaddress.ip_address(start_ip)
         end = ipaddress.ip_address(end_ip)
-        return start <= ip <= end
-    except ValueError:
+        result = start <= ip <= end
+        print(f"[RANGE CHECK] IP {ip_str} in range {start_ip}-{end_ip}: {result}")
+        return result
+    except ValueError as e:
+        print(f"[RANGE CHECK ERROR] {e}")
         return False
 
 def is_client_allowed(remote_addr):
     """Validate whether client's IP is allowed by Wi-Fi rules."""
     config = load_wifi_config()
+    print(f"[WIFI CHECK] Remote IP: {remote_addr}")
+    print(f"[WIFI CHECK] Enforce restriction: {config.get('enforce_wifi_restriction', True)}")
+    
     if not config.get("enforce_wifi_restriction", True):
         return True, "Wi-Fi restriction disabled"
 
@@ -157,6 +163,8 @@ def is_client_allowed(remote_addr):
 
     # Check if specific IP range is configured
     ip_range = config.get("ip_range", {})
+    print(f"[WIFI CHECK] IP range config: {ip_range}")
+    
     if ip_range and "start" in ip_range and "end" in ip_range:
         if is_ip_in_range(remote_addr, ip_range["start"], ip_range["end"]):
             return True, f"Client IP {remote_addr} in allowed range {ip_range['start']}-{ip_range['end']}"
@@ -165,16 +173,15 @@ def is_client_allowed(remote_addr):
 
     # Fallback to subnet check if no IP range is configured
     net = get_effective_network()
+    print(f"[WIFI CHECK] Effective network: {net}")
+    
     if net:
         if client_ip in net:
             return True, f"Client IP {client_ip} in allowed network {net}"
         return False, f"Client IP {client_ip} not in Wi-Fi network {net}"
 
-    # If no network derived, allow private LAN addresses
-    if client_ip.is_private:
-        return True, f"Client IP {client_ip} in private LAN"
-
-    return False, f"Client IP {client_ip} is not on classroom Wi-Fi"
+    # No specific range or network configured - block everything except localhost
+    return False, f"Client IP {client_ip} is not in allowed range"
 
 def get_network_summary():
     """Return summary dictionary for UI and startup banner."""
