@@ -10,8 +10,8 @@ def get_default_config():
         "wifi_ssid": "MANIT",
         "wifi_password": "",
         "allowed_ip_or_subnet": "10.132.0.0/16",
-        "enforce_wifi_restriction": True,
-        "allow_localhost": True,
+        "enforce_wifi_restriction": True,  # FORCE RESTRICTION ON BY DEFAULT
+        "allow_localhost": False,  # DISABLE LOCALHOST BY DEFAULT TO TEST
         "use_dhcp": True,
         "ip_range": {
             "start": "10.132.18.1",

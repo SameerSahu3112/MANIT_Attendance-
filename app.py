@@ -74,7 +74,13 @@ def restrict_to_classroom_network():
     if request.path.startswith("/static/") or request.path == "/favicon.ico":
         return None
 
+    # Allow debug endpoint without restriction for troubleshooting
+    if request.path == "/debug-wifi":
+        return None
+
     client_ip = get_real_client_ip()
+    print(f"[DEBUG] ===== WIFI RESTRICTION CHECK =====")
+    print(f"[DEBUG] Path: {request.path}")
     print(f"[DEBUG] Detected client IP: {client_ip}")
     print(f"[DEBUG] X-Forwarded-For: {request.headers.get('X-Forwarded-For', 'none')}")
     print(f"[DEBUG] X-Real-IP: {request.headers.get('X-Real-IP', 'none')}")
@@ -84,8 +90,10 @@ def restrict_to_classroom_network():
     print(f"[DEBUG] Allowed: {allowed}, Reason: {reason}")
     
     if allowed:
+        print(f"[DEBUG] ===== ACCESS GRANTED =====")
         return None
 
+    print(f"[DEBUG] ===== ACCESS DENIED - Showing wifi_blocked.html =====")
     info = wifi_manager.get_network_summary()
     print(f"[DEBUG] Network info: {info}")
     

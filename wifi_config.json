@@ -3,7 +3,7 @@
   "wifi_password": "",
   "allowed_ip_or_subnet": "10.132.0.0/16",
   "enforce_wifi_restriction": true,
-  "allow_localhost": true,
+  "allow_localhost": false,
   "use_dhcp": true,
   "ip_range": {
     "start": "10.132.18.1",
