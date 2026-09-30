@@ -2,8 +2,8 @@
   "wifi_ssid": "MANIT",
   "wifi_password": "",
   "allowed_ip_or_subnet": "10.132.0.0/16",
-  "enforce_wifi_restriction": true,
-  "allow_localhost": false,
+  "enforce_wifi_restriction": false,
+  "allow_localhost": true,
   "use_dhcp": true,
   "ip_range": {
     "start": "10.132.9.1",
