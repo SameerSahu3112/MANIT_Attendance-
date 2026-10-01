@@ -1,0 +1,119 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap");
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Manrope", sans-serif;
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-soft: #f1f4f6;
+  --color-line: #e2e7eb;
+  --color-ink: #15212b;
+  --color-muted: #64727e;
+  --color-faint: #9aa6af;
+  --color-brand: #145b58;
+  --color-brand-strong: #0e4b48;
+  --color-brand-deep: #0a3435;
+  --color-brand-soft: #83b8b1;
+  --color-brand-pale: #e4f2f0;
+  --color-gold: #e8b949;
+  --color-gold-strong: #9b6b0d;
+  --color-gold-soft: #fbf2d9;
+  --color-success: #16845f;
+  --color-success-soft: #e4f5ed;
+  --color-danger: #b74a4a;
+  --color-danger-soft: #fbeaea;
+  --color-overlay: rgb(4 25 26 / 0.72);
+  --color-white-dim: #bdd1d0;
+  --color-white-muted: #d5e2e1;
+  --color-white-faint: rgb(255 255 255 / 0.1);
+  --color-white-soft: rgb(255 255 255 / 0.16);
+  --shadow-card: 0 1px 2px rgb(11 38 40 / 0.04), 0 8px 24px rgb(11 38 40 / 0.05);
+  --shadow-card-hover: 0 18px 38px rgb(11 38 40 / 0.1);
+  --shadow-preview: 0 24px 70px rgb(11 38 40 / 0.16);
+  --shadow-button: 0 6px 16px rgb(20 91 88 / 0.22);
+  --shadow-crest: 0 4px 14px rgb(0 0 0 / 0.18);
+  --shadow-nav: 0 2px 16px rgb(4 25 26 / 0.16);
+  --container-layout: 76rem;
+  --container-preview: 32rem;
+  --container-auth: 27rem;
+  --container-password: 58rem;
+  --container-modal: 36rem;
+  --container-blocked: 34rem;
+  --spacing-content: 42rem;
+  --spacing-auth: calc(100vh - 4.25rem);
+  --spacing-table: 60rem;
+  --grid-template-columns-hero: minmax(0, 1.15fr) minmax(25rem, 0.85fr);
+  --grid-template-columns-preview: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  --grid-template-columns-wifi: minmax(0, 1fr) 26rem;
+  --grid-template-columns-auth: minmax(26rem, 0.9fr) minmax(30rem, 1.1fr);
+  --grid-template-columns-password: 0.8fr 1.2fr;
+  --grid-template-columns-faculty: minmax(0, 1.1fr) minmax(22rem, 0.9fr);
+  --grid-template-columns-student: minmax(0, 1.15fr) minmax(20rem, 0.85fr);
+  --grid-template-columns-log: minmax(12rem, 1fr) minmax(15rem, 1.4fr) minmax(7rem, 0.6fr) auto;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: var(--color-canvas);
+  }
+
+  body {
+    min-width: 20rem;
+    min-height: 100vh;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+}
+
+.dark {
+  --color-canvas: #0c1719;
+  --color-surface: #132225;
+  --color-soft: #192b2e;
+  --color-line: #294044;
+  --color-ink: #edf5f4;
+  --color-muted: #a8b9b8;
+  --color-faint: #738887;
+  --color-brand: #66bcb4;
+  --color-brand-strong: #83d0c8;
+  --color-brand-soft: #376f6b;
+  --color-brand-pale: #193b3a;
+  --color-gold-soft: #3c321d;
+  --color-gold-strong: #f1c966;
+  --color-success: #5bc49e;
+  --color-success-soft: #163a30;
+  --color-danger: #ef8989;
+  --color-danger-soft: #402224;
+}
+
+.hero-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-line) 45%, transparent) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+  mask-image: linear-gradient(to right, black, transparent 78%);
+}
+
+.auth-grid {
+  background-image:
+    radial-gradient(circle at 20% 20%, rgb(232 185 73 / 0.28), transparent 22%),
+    radial-gradient(circle at 80% 65%, rgb(131 184 177 / 0.22), transparent 28%);
+}
+
+.qr-pattern {
+  background:
+    linear-gradient(90deg, currentColor 12%, transparent 12% 24%, currentColor 24% 36%, transparent 36% 48%, currentColor 48% 60%, transparent 60% 72%, currentColor 72% 88%, transparent 88%),
+    linear-gradient(currentColor 12%, transparent 12% 24%, currentColor 24% 36%, transparent 36% 48%, currentColor 48% 60%, transparent 60% 72%, currentColor 72% 88%, transparent 88%);
+  background-size: 1.1rem 1.1rem;
+  box-shadow: inset 0 0 0 0.35rem white;
+}
+
+.attendance-ring {
+  background: conic-gradient(var(--color-success) 0 82%, var(--color-soft) 82% 100%);
+}

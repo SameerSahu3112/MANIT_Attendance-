@@ -80,3 +80,4 @@ You can edit `wifi_config.json` directly or use the in-app Wi-Fi modal on the pr
 ### 3. Demo Credentials
 * **Professor**: `bholanathroy@manit.ac.in` / `prof123`
 * **Demo Student**: `2611C011045` / `2611C011045`
+# Updated UI files
