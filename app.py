@@ -5,9 +5,10 @@ import uuid
 import csv
 import re
 import secrets
+import os
 from datetime import datetime, timedelta
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response
+from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory
 import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -208,6 +209,24 @@ def password_matches(stored_password, supplied_password):
     except (TypeError, ValueError):
         pass
     return secrets.compare_digest(str(stored_password), str(supplied_password))
+
+
+# -------------------------------------------------------------
+# CORS Configuration for React Frontend
+# -------------------------------------------------------------
+@app.after_request
+def after_request(response):
+    """Enable CORS for React frontend."""
+    response.headers.add('Access-Control-Allow-Origin', 'http://localhost:5173')
+    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
+    response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
+    response.headers.add('Access-Control-Allow-Credentials', 'true')
+    return response
+
+@app.route("/<path:path>", methods=["OPTIONS"])
+def handle_options(path):
+    """Handle CORS preflight requests."""
+    return "", 200
 
 
 # -------------------------------------------------------------
