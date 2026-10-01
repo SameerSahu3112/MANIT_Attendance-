@@ -1,0 +1,139 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { api } from '@/api/client';
+
+export interface User {
+  user_id: number;
+  name: string;
+  email: string;
+  role: 'student' | 'professor';
+  scholar_number?: string;
+  roll_number?: string;
+  department?: string;
+}
+
+interface AuthContextType {
+  user: User | null;
+  loading: boolean;
+  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  registerStudent: (data: {
+    name: string;
+    scholar_number: string;
+    email: string;
+    department: string;
+    password: string;
+    confirm_password?: string;
+  }) => Promise<{ success: boolean; message?: string }>;
+  loginProfessor: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  registerProfessor: (data: {
+    name: string;
+    email: string;
+    department: string;
+    password: string;
+    confirm_password?: string;
+  }) => Promise<{ success: boolean; message?: string }>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refreshUser = async () => {
+    try {
+      const data = await api.get('/api/auth/me');
+      if (data.authenticated && data.user) {
+        setUser(data.user);
+      } else {
+        setUser(null);
+      }
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshUser();
+  }, []);
+
+  const loginStudent = async (identifier: string, password: string) => {
+    try {
+      const res = await api.post('/api/auth/student/login', { identifier, password });
+      if (res.success && res.user) {
+        setUser(res.user);
+        return { success: true };
+      }
+      return { success: false, message: res.message || 'Login failed' };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Login failed' };
+    }
+  };
+
+  const registerStudent = async (formData: any) => {
+    try {
+      const res = await api.post('/api/auth/student/register', formData);
+      return { success: res.success, message: res.message };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Registration failed' };
+    }
+  };
+
+  const loginProfessor = async (email: string, password: string) => {
+    try {
+      const res = await api.post('/api/auth/professor/login', { email, password });
+      if (res.success && res.user) {
+        setUser(res.user);
+        return { success: true };
+      }
+      return { success: false, message: res.message || 'Login failed' };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Login failed' };
+    }
+  };
+
+  const registerProfessor = async (formData: any) => {
+    try {
+      const res = await api.post('/api/auth/professor/register', formData);
+      return { success: res.success, message: res.message };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Registration failed' };
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      setUser(null);
+    }
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        loginStudent,
+        registerStudent,
+        loginProfessor,
+        registerProfessor,
+        logout,
+        refreshUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+};

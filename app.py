@@ -229,12 +229,27 @@ def handle_options(path):
     return "", 200
 
 
+DIST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
+
+def should_serve_react():
+    return os.path.exists(os.path.join(DIST_DIR, "index.html"))
+
+@app.route("/assets/<path:path>")
+def serve_react_assets(path):
+    """Serve static assets from React Vite production build."""
+    assets_dir = os.path.join(DIST_DIR, "assets")
+    if os.path.exists(os.path.join(assets_dir, path)):
+        return send_from_directory(assets_dir, path)
+    return "Asset not found", 404
+
 # -------------------------------------------------------------
 # Web Page Routes
 # -------------------------------------------------------------
 @app.route("/")
 def index():
     """Landing page featuring separate Professor and Student portals."""
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
     net_info = wifi_manager.get_network_summary()
     print(f"[DEBUG] Index page - enforce_wifi_restriction: {net_info.get('enforce_wifi_restriction')}")
     return render_template("index.html", wifi_info=net_info)
@@ -276,6 +291,9 @@ def professor_auth():
 @app.route("/professor/login", methods=["GET", "POST"])
 def professor_login():
     """Professor login route with dedicated view."""
+    if request.method == "GET" and should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     if session.get("role") == "professor" and session.get("user_id"):
         return redirect(url_for("professor_dashboard"))
 
@@ -334,6 +352,9 @@ def professor_login():
 @app.route("/professor/register", methods=["GET", "POST"])
 def professor_register():
     """Register a new professor account."""
+    if request.method == "GET" and should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     if request.method == "GET":
         return render_template("professor_auth.html", active_tab="register", error=None)
 
@@ -434,6 +455,9 @@ def student_auth():
 @app.route("/student/login", methods=["GET", "POST"])
 def student_login():
     """Student login route."""
+    if request.method == "GET" and should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     if session.get("role") == "student" and session.get("user_id"):
         return redirect(url_for("student_portal"))
 
@@ -498,6 +522,9 @@ def student_login():
 @app.route("/student/register", methods=["GET", "POST"])
 def student_register():
     """Register a new student account."""
+    if request.method == "GET" and should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     if request.method == "GET":
         return render_template("student_auth.html", active_tab="register", error=None)
 
@@ -612,8 +639,12 @@ def register():
 
 
 @app.route("/change-password", methods=["GET", "POST"])
+@app.route("/password", methods=["GET"])
 def change_password():
     """Allow logged-in student to update their password."""
+    if request.method == "GET" and should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     if session.get("role") != "student" or not session.get("user_id"):
         return redirect(url_for("student_login"))
 
@@ -661,6 +692,9 @@ def logout():
 @app.route("/teacher")
 def professor_dashboard():
     """Faculty Dashboard: QR generator, live attendance, and student details."""
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     prof_id = session.get("user_id")
     if not prof_id or session.get("role") != "professor":
         return redirect(url_for("professor_login"))
@@ -710,6 +744,9 @@ def teacher_portfolio():
 @app.route("/student")
 def student_portal():
     """Student portfolio with subject-wise pie charts, data boxes, and QR scanner."""
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     student_id = session.get("user_id")
     if not student_id or session.get("role") != "student":
         return redirect(url_for("student_login"))
@@ -793,6 +830,9 @@ def student_portal():
 @app.route("/history")
 def history():
     """Master archive of past lecture sessions and logs."""
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+
     db = get_connection()
     cursor = db.cursor(dictionary=True)
 
@@ -813,9 +853,452 @@ def history():
     return render_template("history.html", sessions=sessions_list)
 
 
+@app.route("/wifi-blocked")
+def serve_wifi_blocked_page():
+    """Serve the Wi-Fi blocked page."""
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+    info = wifi_manager.get_network_summary()
+    return render_template("wifi_blocked.html", info=info, client_ip=get_real_client_ip()), 403
+
+
 # -------------------------------------------------------------
 # REST Backend APIs
 # -------------------------------------------------------------
+@app.route("/api/auth/me", methods=["GET"])
+def api_auth_me():
+    """Return currently authenticated user session details."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"authenticated": False, "user": None})
+
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("SELECT user_id, name, email, scholar_number, roll_number, role, department FROM users WHERE user_id = %s", (user_id,))
+    user = cursor.fetchone()
+    cursor.close()
+    db.close()
+
+    if not user:
+        session.clear()
+        return jsonify({"authenticated": False, "user": None})
+
+    return jsonify({"authenticated": True, "user": user})
+
+
+@app.route("/api/auth/logout", methods=["POST", "GET"])
+def api_auth_logout():
+    """Clear session and log out."""
+    session.clear()
+    return jsonify({"success": True, "message": "Logged out successfully"})
+
+
+@app.route("/api/auth/professor/login", methods=["POST"])
+def api_professor_login():
+    """API endpoint for professor authentication."""
+    data = request.get_json() or {}
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+
+    if not email or not password:
+        return jsonify({"success": False, "message": "Email and password are required"}), 400
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database connection failed"}), 503
+
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("SELECT * FROM users WHERE LOWER(email) = %s AND role = 'professor'", (email,))
+    user = cursor.fetchone()
+    cursor.close()
+    db.close()
+
+    if user and password_matches(user.get("password"), password):
+        session.clear()
+        session["user_id"] = user["user_id"]
+        session["name"] = user["name"]
+        session["role"] = "professor"
+        session["email"] = user["email"]
+        session["department"] = user.get("department", "Computer Science & Engineering")
+        return jsonify({
+            "success": True,
+            "message": "Login successful",
+            "user": {
+                "user_id": user["user_id"],
+                "name": user["name"],
+                "email": user["email"],
+                "role": "professor",
+                "department": session["department"]
+            }
+        })
+
+    return jsonify({"success": False, "message": "Invalid faculty email or password"}), 401
+
+
+@app.route("/api/auth/professor/register", methods=["POST"])
+def api_professor_register():
+    """API endpoint for professor registration."""
+    data = request.get_json() or {}
+    name = (data.get("name") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    department = (data.get("department") or "Computer Science & Engineering").strip()
+    password = data.get("password") or ""
+    confirm_password = data.get("confirm_password") or ""
+
+    if not name or not email or not password:
+        return jsonify({"success": False, "message": "All fields are required"}), 400
+
+    if len(password) < 6:
+        return jsonify({"success": False, "message": "Password must contain at least 6 characters"}), 400
+
+    if confirm_password and password != confirm_password:
+        return jsonify({"success": False, "message": "Passwords do not match"}), 400
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database connection error"}), 503
+
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("SELECT user_id FROM users WHERE LOWER(email) = %s", (email,))
+    existing = cursor.fetchone()
+
+    if existing:
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": "A faculty member with this email is already registered"}), 409
+
+    try:
+        cursor.execute("""
+            INSERT INTO users (name, email, password, role, department)
+            VALUES (%s, %s, %s, 'professor', %s)
+        """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), department))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": f"Registration failed: {e}"}), 500
+
+    cursor.close()
+    db.close()
+    return jsonify({"success": True, "message": "Professor registration successful! Please log in."})
+
+
+@app.route("/api/auth/student/login", methods=["POST"])
+def api_student_login():
+    """API endpoint for student authentication."""
+    data = request.get_json() or {}
+    identifier = (data.get("identifier") or "").strip()
+    password = data.get("password") or ""
+
+    if not identifier or not password:
+        return jsonify({"success": False, "message": "Scholar number or email and password are required"}), 400
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database connection failed"}), 503
+
+    norm_scholar = normalize_scholar_number(identifier)
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("""
+        SELECT * FROM users
+        WHERE (scholar_number = %s OR LOWER(email) = %s) AND role = 'student'
+    """, (norm_scholar, identifier.lower()))
+    user = cursor.fetchone()
+    cursor.close()
+    db.close()
+
+    if user and password_matches(user.get("password"), password):
+        session.clear()
+        session["user_id"] = user["user_id"]
+        session["name"] = user["name"]
+        session["role"] = "student"
+        session["email"] = user["email"]
+        session["roll_number"] = user.get("roll_number")
+        session["scholar_number"] = user.get("scholar_number")
+        session["department"] = user.get("department", "Computer Science & Engineering")
+        return jsonify({
+            "success": True,
+            "message": "Login successful",
+            "user": {
+                "user_id": user["user_id"],
+                "name": user["name"],
+                "email": user["email"],
+                "scholar_number": user.get("scholar_number"),
+                "roll_number": user.get("roll_number"),
+                "department": session["department"],
+                "role": "student"
+            }
+        })
+
+    return jsonify({"success": False, "message": "Invalid scholar number or password"}), 401
+
+
+@app.route("/api/auth/student/register", methods=["POST"])
+def api_student_register():
+    """API endpoint for student registration."""
+    data = request.get_json() or {}
+    name = (data.get("name") or "").strip()
+    scholar_number = normalize_scholar_number(data.get("scholar_number"))
+    email = (data.get("email") or "").strip().lower()
+    department = (data.get("department") or "Computer Science & Engineering").strip()
+    password = data.get("password") or ""
+    confirm_password = data.get("confirm_password") or ""
+
+    if not name or not scholar_number or not email or not password:
+        return jsonify({"success": False, "message": "All fields are required"}), 400
+
+    if len(password) < 6:
+        return jsonify({"success": False, "message": "Password must contain at least 6 characters"}), 400
+
+    if confirm_password and password != confirm_password:
+        return jsonify({"success": False, "message": "Passwords do not match"}), 400
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database connection failed"}), 503
+
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("""
+        SELECT user_id, email, scholar_number FROM users
+        WHERE email = %s OR scholar_number = %s
+    """, (email, scholar_number))
+    existing = cursor.fetchone()
+
+    if existing:
+        cursor.close()
+        db.close()
+        dup = "Email" if existing.get("email", "").lower() == email else "Scholar number"
+        return jsonify({"success": False, "message": f"{dup} is already registered"}), 409
+
+    try:
+        roll_number = scholar_number[-3:] if len(scholar_number) >= 3 else scholar_number
+        cursor.execute("""
+            INSERT INTO users (name, email, scholar_number, password, role, roll_number, department)
+            VALUES (%s, %s, %s, %s, 'student', %s, %s)
+        """, (
+            name,
+            email,
+            scholar_number,
+            generate_password_hash(password, method="pbkdf2:sha256"),
+            roll_number,
+            department
+        ))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": f"Registration error: {e}"}), 500
+
+    cursor.close()
+    db.close()
+    return jsonify({"success": True, "message": "Registration successful! You can now log in."})
+
+
+@app.route("/api/auth/change-password", methods=["POST"])
+def api_change_password():
+    """API endpoint for changing user password."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"success": False, "message": "Authentication required"}), 401
+
+    data = request.get_json() or {}
+    current_password = data.get("current_password") or ""
+    new_password = data.get("new_password") or ""
+    confirm_password = data.get("confirm_password") or ""
+
+    if len(new_password) < 6:
+        return jsonify({"success": False, "message": "Password must have at least 6 characters"}), 400
+    if confirm_password and new_password != confirm_password:
+        return jsonify({"success": False, "message": "Passwords do not match"}), 400
+
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+    cursor.execute("SELECT password FROM users WHERE user_id = %s", (user_id,))
+    user = cursor.fetchone()
+
+    if not user or not password_matches(user["password"], current_password):
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": "Current password is incorrect"}), 400
+
+    cursor.execute(
+        "UPDATE users SET password = %s WHERE user_id = %s",
+        (generate_password_hash(new_password, method="pbkdf2:sha256"), user_id)
+    )
+    db.commit()
+    cursor.close()
+    db.close()
+    return jsonify({"success": True, "message": "Password updated successfully"})
+
+
+@app.route("/api/student/dashboard", methods=["GET"])
+def api_student_dashboard():
+    """API endpoint returning full student dashboard data."""
+    student_id = session.get("user_id")
+    if not student_id or session.get("role") != "student":
+        return jsonify({"success": False, "message": "Student authentication required"}), 401
+
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+
+    query = """
+    SELECT s.subject_id, s.subject_code, s.subject_name,
+           COUNT(DISTINCT sess.session_id) as total_sessions,
+           COUNT(DISTINCT a.log_id) as attended_sessions
+    FROM subjects s
+    LEFT JOIN sessions sess ON s.subject_id = sess.subject_id
+    LEFT JOIN attendance_logs a ON sess.session_id = a.session_id AND a.student_id = %s AND a.status = 'Present'
+    GROUP BY s.subject_id
+    ORDER BY s.subject_code ASC
+    """
+    cursor.execute(query, (student_id,))
+    stats = cursor.fetchall()
+
+    total_all_sessions = 0
+    total_all_attended = 0
+
+    for s in stats:
+        tot = s["total_sessions"] or 0
+        att = s["attended_sessions"] or 0
+        missed = max(0, tot - att)
+        s["missed_sessions"] = missed
+        s["percentage"] = round((att / tot * 100), 1) if tot > 0 else 100.0
+        s["eligible"] = (s["percentage"] >= 75.0)
+        total_all_sessions += tot
+        total_all_attended += att
+
+    overall_missed = max(0, total_all_sessions - total_all_attended)
+    overall_percentage = round((total_all_attended / total_all_sessions * 100), 1) if total_all_sessions > 0 else 100.0
+    overall_summary = {
+        "total_sessions": total_all_sessions,
+        "attended_sessions": total_all_attended,
+        "missed_sessions": overall_missed,
+        "percentage": overall_percentage,
+        "eligible": overall_percentage >= 75.0
+    }
+
+    cursor.execute("""
+        SELECT a.scanned_at, a.status, s.session_code, sub.subject_name, sub.subject_code
+        FROM attendance_logs a
+        JOIN sessions s ON a.session_id = s.session_id
+        JOIN subjects sub ON s.subject_id = sub.subject_id
+        WHERE a.student_id = %s
+        ORDER BY a.scanned_at DESC LIMIT 10
+    """, (student_id,))
+    recent_logs = cursor.fetchall()
+    for log in recent_logs:
+        if log.get("scanned_at"):
+            log["scanned_at_formatted"] = str(log["scanned_at"])
+
+    cursor.close()
+    db.close()
+
+    student = {
+        "user_id": session.get("user_id"),
+        "name": session.get("name", "Student"),
+        "email": session.get("email", ""),
+        "roll_number": session.get("roll_number", ""),
+        "scholar_number": session.get("scholar_number", ""),
+        "department": session.get("department", "Computer Science & Engineering"),
+        "role": "student"
+    }
+
+    wifi_info = wifi_manager.get_network_summary()
+    return jsonify({
+        "success": True,
+        "student": student,
+        "stats": stats,
+        "overall": overall_summary,
+        "recent_logs": recent_logs,
+        "wifi_info": wifi_info
+    })
+
+
+@app.route("/api/professor/dashboard", methods=["GET"])
+def api_professor_dashboard():
+    """API endpoint returning full professor dashboard data."""
+    prof_id = session.get("user_id")
+    if not prof_id or session.get("role") != "professor":
+        return jsonify({"success": False, "message": "Professor authentication required"}), 401
+
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+
+    cursor.execute("SELECT * FROM subjects WHERE professor_id = %s", (prof_id,))
+    subjects = cursor.fetchall()
+
+    cursor.execute("""
+        SELECT u.user_id, u.name, u.email, u.scholar_number, u.roll_number, u.department,
+               COUNT(DISTINCT a.log_id) as total_attended,
+               (SELECT COUNT(DISTINCT session_id) FROM sessions) as total_held
+        FROM users u
+        LEFT JOIN attendance_logs a ON u.user_id = a.student_id AND a.status = 'Present'
+        WHERE u.role = 'student'
+        GROUP BY u.user_id
+        ORDER BY u.roll_number ASC
+    """)
+    students_list = cursor.fetchall()
+
+    for s in students_list:
+        held = s.get("total_held", 0) or 0
+        att = s.get("total_attended", 0) or 0
+        s["percentage"] = round((att / held * 100), 1) if held > 0 else 100.0
+
+    cursor.close()
+    db.close()
+
+    wifi_info = wifi_manager.get_network_summary()
+    return jsonify({
+        "success": True,
+        "professor_name": session.get("name"),
+        "subjects": subjects,
+        "students_list": students_list,
+        "wifi_info": wifi_info
+    })
+
+
+@app.route("/api/history", methods=["GET"])
+def api_history():
+    """API endpoint for past session records."""
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+
+    cursor.execute("SELECT COUNT(*) as total FROM users WHERE role = 'student'")
+    total_students_row = cursor.fetchone()
+    total_students = total_students_row["total"] if total_students_row else 1
+
+    cursor.execute("""
+        SELECT s.session_id, s.session_code, s.created_at, s.expires_at,
+               sub.subject_code, sub.subject_name, u.name as professor_name,
+               COUNT(a.log_id) as student_count
+        FROM sessions s
+        JOIN subjects sub ON s.subject_id = sub.subject_id
+        JOIN users u ON sub.professor_id = u.user_id
+        LEFT JOIN attendance_logs a ON s.session_id = a.session_id
+        GROUP BY s.session_id
+        ORDER BY s.created_at DESC
+    """)
+    sessions_list = cursor.fetchall()
+
+    for s in sessions_list:
+        s["created_at_str"] = str(s["created_at"]) if s.get("created_at") else ""
+        s["expires_at_str"] = str(s["expires_at"]) if s.get("expires_at") else ""
+        count = s.get("student_count", 0) or 0
+        s["rate"] = round((count / total_students * 100), 1) if total_students > 0 else 0
+
+    cursor.close()
+    db.close()
+
+    return jsonify({
+        "success": True,
+        "sessions": sessions_list,
+        "total_sessions": len(sessions_list),
+        "total_students": total_students
+    })
+
+
 @app.route("/api/generate-session", methods=["POST"])
 def api_generate_session():
     """Professor generates dynamic 1-minute QR session."""

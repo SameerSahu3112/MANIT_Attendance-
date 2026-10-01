@@ -1,0 +1,791 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Title, Eyebrow } from '@/components/ui/Typography';
+import { Button } from '@/components/ui/Button';
+import { MetricCard } from '@/components/ui/MetricCard';
+import { Field, SelectField } from '@/components/ui/Fields';
+import { Icon } from '@/components/ui/Icon';
+import { api } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
+
+interface Subject {
+  subject_id: number;
+  subject_code: string;
+  subject_name: string;
+  semester?: number;
+}
+
+interface StudentItem {
+  user_id: number;
+  name: string;
+  scholar_number?: string;
+  roll_number?: string;
+  is_present?: boolean;
+  scanned_at_formatted?: string;
+}
+
+export function FacultyPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Dashboard Data
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [selectedSubjectId, setSelectedSubjectId] = useState<number | string>('');
+  const [studentsMasterList, setStudentsMasterList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Active Session State
+  const [activeSession, setActiveSession] = useState<any | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState(60);
+  const [isExpired, setIsExpired] = useState(false);
+  const [sessionAttendees, setSessionAttendees] = useState<StudentItem[]>([]);
+  const [activeFilter, setActiveFilter] = useState<'all' | 'present' | 'absent'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Wi-Fi Modal State
+  const [wifiModalOpen, setWifiModalOpen] = useState(false);
+  const [wifiInfo, setWifiInfo] = useState({
+    wifi_ssid: 'MANIT',
+    wifi_password: '',
+    configured_network: '',
+    effective_subnet: '',
+    server_ip: '',
+  });
+  const [savingWifi, setSavingWifi] = useState(false);
+
+  // Subject Management Modal
+  const [subjectModalOpen, setSubjectModalOpen] = useState(false);
+  const [newSubjCode, setNewSubjCode] = useState('');
+  const [newSubjName, setNewSubjName] = useState('');
+  const [newSubjSem, setNewSubjSem] = useState('5');
+  const [subjectError, setSubjectError] = useState<string | null>(null);
+
+  // Audio & polling refs
+  const knownScansRef = useRef<Set<number>>(new Set());
+  const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const playCheckinChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15); // A5
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch {
+      // Audio autoplay restrictions
+    }
+  };
+
+  // Load initial professor dashboard data
+  const loadDashboard = async () => {
+    try {
+      setLoading(true);
+      const data = await api.get('/api/professor/dashboard');
+      if (data.success) {
+        setSubjects(data.subjects || []);
+        if (data.subjects && data.subjects.length > 0) {
+          setSelectedSubjectId(data.subjects[0].subject_id);
+        }
+        setStudentsMasterList(data.students_list || []);
+        if (data.wifi_info) {
+          setWifiInfo(data.wifi_info);
+        }
+      }
+    } catch (err: any) {
+      if (err?.status === 401) {
+        navigate('/professor/login');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard();
+    return () => {
+      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+      if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
+    };
+  }, []);
+
+  // Countdown timer effect
+  useEffect(() => {
+    if (activeSession && remainingSeconds > 0) {
+      countdownTimerRef.current = setInterval(() => {
+        setRemainingSeconds((prev) => {
+          if (prev <= 1) {
+            clearInterval(countdownTimerRef.current!);
+            setIsExpired(true);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    };
+  }, [activeSession]);
+
+  // Polling attendees effect
+  useEffect(() => {
+    if (activeSession?.session_id) {
+      const pollAttendees = async () => {
+        try {
+          const res = await api.get(`/api/session-attendees/${activeSession.session_id}`);
+          if (res.success) {
+            if (res.is_expired) {
+              setIsExpired(true);
+            }
+            const students: StudentItem[] = res.students || [];
+
+            // Detect new scans
+            let hasNewScan = false;
+            students.forEach((s) => {
+              if (s.is_present && !knownScansRef.current.has(s.user_id)) {
+                knownScansRef.current.add(s.user_id);
+                hasNewScan = true;
+              }
+            });
+
+            if (hasNewScan && knownScansRef.current.size > 0) {
+              playCheckinChime();
+            }
+
+            setSessionAttendees(students);
+          }
+        } catch {
+          // ignore transient poll error
+        }
+      };
+
+      pollAttendees();
+      pollingTimerRef.current = setInterval(pollAttendees, 3000);
+    }
+    return () => {
+      if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
+    };
+  }, [activeSession?.session_id]);
+
+  // Generate new session
+  const handleGenerateSession = async () => {
+    if (!selectedSubjectId) {
+      alert('Please select or add a subject first.');
+      return;
+    }
+
+    try {
+      const res = await api.post('/api/generate-session', {
+        subject_id: parseInt(String(selectedSubjectId)),
+      });
+
+      if (res.success) {
+        knownScansRef.current.clear();
+        setActiveSession(res);
+        setRemainingSeconds(res.ttl_seconds || 60);
+        setIsExpired(false);
+      } else {
+        alert(res.message || 'Failed to generate attendance session.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to generate session.');
+    }
+  };
+
+  // Subject CRUD
+  const handleAddSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubjectError(null);
+    try {
+      const res = await api.post('/api/subjects', {
+        subject_code: newSubjCode.trim(),
+        subject_name: newSubjName.trim(),
+        semester: parseInt(newSubjSem) || 5,
+      });
+
+      if (res.success) {
+        setNewSubjCode('');
+        setNewSubjName('');
+        setSubjectModalOpen(false);
+        await loadDashboard();
+      } else {
+        setSubjectError(res.message || 'Could not add subject');
+      }
+    } catch (err: any) {
+      setSubjectError(err.message || 'Error creating subject');
+    }
+  };
+
+  const handleDeleteSubject = async (id: number) => {
+    if (!confirm('Are you sure you want to delete this subject?')) return;
+    try {
+      const res = await api.del(`/api/subjects/${id}`);
+      if (res.success) {
+        await loadDashboard();
+      } else {
+        alert(res.message || 'Error deleting subject');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete');
+    }
+  };
+
+  // Save Wi-Fi config
+  const handleSaveWifi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingWifi(true);
+    try {
+      const res = await api.post('/api/wifi-config', {
+        wifi_ssid: wifiInfo.wifi_ssid,
+        wifi_password: wifiInfo.wifi_password,
+        allowed_ip_or_subnet: wifiInfo.configured_network,
+      });
+      if (res.success) {
+        setWifiInfo(res.config);
+        setWifiModalOpen(false);
+        alert('Wi-Fi configuration updated successfully.');
+      } else {
+        alert(res.message || 'Failed to save Wi-Fi settings');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Error updating Wi-Fi settings');
+    } finally {
+      setSavingWifi(false);
+    }
+  };
+
+  // Filter and search attendees
+  const presentCount = sessionAttendees.filter((s) => s.is_present).length;
+  const absentCount = sessionAttendees.filter((s) => !s.is_present).length;
+  const totalCount = sessionAttendees.length;
+  const turnoutPct = totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : 0;
+
+  const filteredAttendees = sessionAttendees.filter((s) => {
+    if (activeFilter === 'present' && !s.is_present) return false;
+    if (activeFilter === 'absent' && s.is_present) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matchName = s.name.toLowerCase().includes(q);
+      const matchRoll = (s.roll_number || '').toLowerCase().includes(q);
+      const matchScholar = (s.scholar_number || '').toLowerCase().includes(q);
+      return matchName || matchRoll || matchScholar;
+    }
+    return true;
+  });
+
+  return (
+    <main className="min-h-content bg-canvas">
+      {/* Top Banner */}
+      <section className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-layout flex-col gap-6 px-5 py-8 md:flex-row md:items-end md:justify-between lg:px-8">
+          <div>
+            <Eyebrow>Faculty Workspace</Eyebrow>
+            <Title size="page">Good day, {user?.name || 'Professor'}</Title>
+            <div className="mt-2 text-sm text-muted">
+              {user?.department || 'Department of Computer Science & Engineering'} &bull; MANIT Bhopal
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="secondary" onClick={() => setSubjectModalOpen(true)}>
+              <Icon name="book" className="size-4" /> Manage Subjects
+            </Button>
+            <Button variant="secondary" onClick={() => setWifiModalOpen(true)}>
+              <Icon name="wifi" className="size-4" /> Wi-Fi Settings
+            </Button>
+            <Link to="/history">
+              <Button variant="secondary">
+                <Icon name="history" className="size-4" /> Past Sessions
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-layout px-5 py-8 lg:px-8">
+        <div className="grid gap-6 lg:grid-cols-faculty">
+          {/* Class Session Setup */}
+          <div className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+            <div className="flex items-center gap-3">
+              <div className="grid size-10 place-items-center rounded-xl bg-brand-pale text-brand">
+                <Icon name="settings" className="size-5" />
+              </div>
+              <div>
+                <Title size="card">Class Session Setup</Title>
+                <div className="text-xs text-muted">Configure and project attendance QR code</div>
+              </div>
+            </div>
+
+            <div className="mt-6 space-y-4">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-ink">Select Course / Subject</label>
+                {subjects.length > 0 ? (
+                  <select
+                    value={selectedSubjectId}
+                    onChange={(e) => setSelectedSubjectId(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
+                  >
+                    {subjects.map((sub) => (
+                      <option key={sub.subject_id} value={sub.subject_id}>
+                        {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-xl border border-line bg-soft p-4 text-sm text-muted">
+                    No subjects registered yet. Click &quot;Manage Subjects&quot; to add your courses.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl bg-soft p-4 text-sm text-muted">
+                <Icon name="clock" className="size-5 shrink-0 text-brand" />
+                <span>
+                  The QR code remains active for <strong className="text-ink">60 seconds</strong> anti-proxy window.
+                </span>
+              </div>
+
+              <Button
+                className="w-full py-3.5"
+                onClick={handleGenerateSession}
+                disabled={subjects.length === 0}
+              >
+                <Icon name="qr" className="size-4" />{' '}
+                {activeSession ? 'Generate New Session Code' : 'Generate Dynamic Attendance QR Code'}
+              </Button>
+            </div>
+
+            {/* Active Session Info Box */}
+            {activeSession && (
+              <div className="mt-6 rounded-xl border border-brand-soft bg-brand-pale/50 p-4 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-brand">Active Session Code</span>
+                  <span className="font-mono text-base font-bold text-brand">{activeSession.session_code}</span>
+                </div>
+                <div className="mt-2 text-xs text-muted">
+                  Course: <strong>{activeSession.subject_code} - {activeSession.subject_name}</strong>
+                </div>
+                <div className="mt-1 text-xs text-muted">
+                  Created at: {activeSession.created_at}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Projected QR Code Card */}
+          <div
+            className={`rounded-2xl border p-6 shadow-card transition ${
+              activeSession ? 'border-brand-soft bg-brand-deep text-white' : 'border-line bg-surface'
+            }`}
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <div
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    activeSession ? 'text-white-dim' : 'text-muted'
+                  }`}
+                >
+                  Projected QR Code
+                </div>
+                <div className={`mt-1 font-semibold ${activeSession ? 'text-white' : 'text-ink'}`}>
+                  {activeSession ? `${activeSession.subject_code} · ${activeSession.subject_name}` : 'No active session'}
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  activeSession
+                    ? isExpired
+                      ? 'bg-danger text-white'
+                      : 'bg-success text-white'
+                    : 'bg-soft text-muted'
+                }`}
+              >
+                {activeSession ? (isExpired ? 'Expired' : 'Active (1m)') : 'Standby'}
+              </span>
+            </div>
+
+            {activeSession ? (
+              <div className="mt-6">
+                <div className="grid items-center gap-6 sm:grid-cols-preview">
+                  <div className="relative aspect-square overflow-hidden rounded-2xl bg-white p-3 shadow-lg">
+                    {activeSession.qr_image ? (
+                      <img
+                        src={activeSession.qr_image}
+                        alt="Dynamic Attendance QR"
+                        className={`size-full object-contain ${isExpired ? 'opacity-20 blur-xs' : ''}`}
+                      />
+                    ) : (
+                      <div className="qr-pattern size-full rounded-lg" />
+                    )}
+                    {isExpired && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 p-4 text-center text-white">
+                        <span className="text-3xl">⏱️</span>
+                        <div className="mt-2 font-display text-lg font-bold text-red-400">EXPIRED</div>
+                        <div className="text-xs text-white-muted">1-minute scanning window closed.</div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="text-xs text-white-muted">Session Code</div>
+                    <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-gold">
+                      {activeSession.session_code}
+                    </div>
+
+                    <div className="mt-6 text-xs text-white-muted">Expires In</div>
+                    <div
+                      className={`mt-1 font-display text-4xl font-bold ${
+                        remainingSeconds <= 15 ? 'text-red-400 animate-pulse' : 'text-gold'
+                      }`}
+                    >
+                      {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:
+                      {String(remainingSeconds % 60).padStart(2, '0')}
+                    </div>
+
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white-faint">
+                      <div
+                        className="h-full rounded-full bg-gold transition-all duration-1000 ease-linear"
+                        style={{ width: `${Math.max(0, (remainingSeconds / 60) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-7 flex flex-col items-center rounded-2xl border border-dashed border-line bg-soft px-6 py-12 text-center">
+                <div className="grid size-12 place-items-center rounded-xl bg-surface text-muted">
+                  <Icon name="qr" />
+                </div>
+                <div className="mt-4 text-sm font-semibold text-ink">Ready for your lecture</div>
+                <div className="mt-1 max-w-xs text-xs leading-5 text-muted">
+                  Select your course and click generate to project the encrypted dynamic attendance QR code.
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Live Attendance Metric Cards */}
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <MetricCard
+            label="Enrolled"
+            value={studentsMasterList.length}
+            detail="Registered students"
+            icon="users"
+          />
+          <MetricCard
+            label="Present"
+            value={activeSession ? presentCount : 0}
+            detail={activeSession ? 'Checked in live' : 'Session not started'}
+            icon="check"
+            tone="success"
+          />
+          <MetricCard
+            label="Absent"
+            value={activeSession ? absentCount : 0}
+            detail={activeSession ? 'Awaiting check-in' : 'Session not started'}
+            icon="clock"
+            tone="danger"
+          />
+          <MetricCard
+            label="Turnout"
+            value={activeSession ? `${turnoutPct}%` : '—'}
+            detail="Class attendance rate"
+            icon="trend"
+            tone="gold"
+          />
+        </div>
+
+        {/* Real-time Attendees Table */}
+        <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+          <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <Title size="card">Live Classroom Roster</Title>
+              <div className="mt-1 text-xs text-muted">
+                Updates dynamically with audible chime upon verified student scan
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeSession && (
+                <a
+                  href={`/api/export-attendance/${activeSession.session_id}`}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink hover:bg-soft"
+                >
+                  <Icon name="download" className="size-4" /> Export CSV
+                </a>
+              )}
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Search student..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="rounded-xl border border-line bg-surface px-3 py-1.5 pl-8 text-xs text-ink outline-none focus:border-brand-soft"
+                />
+                <span className="absolute left-2.5 top-2 text-muted">
+                  <Icon name="search" className="size-3.5" />
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Filter Bar */}
+          <div className="flex gap-2 border-b border-line bg-soft px-5 py-2.5">
+            <button
+              onClick={() => setActiveFilter('all')}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                activeFilter === 'all' ? 'bg-brand text-white shadow-sm' : 'text-muted hover:text-ink'
+              }`}
+            >
+              All ({totalCount})
+            </button>
+            <button
+              onClick={() => setActiveFilter('present')}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                activeFilter === 'present' ? 'bg-success text-white shadow-sm' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Present ({presentCount})
+            </button>
+            <button
+              onClick={() => setActiveFilter('absent')}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                activeFilter === 'absent' ? 'bg-danger text-white shadow-sm' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Absent ({absentCount})
+            </button>
+          </div>
+
+          <div className="overflow-x-auto" role="region" aria-label="Live attendance roster" tabIndex={0}>
+            <table className="w-full min-w-table text-left text-sm">
+              <thead className="bg-soft text-xs font-bold uppercase tracking-wider text-muted">
+                <tr>
+                  <th className="px-5 py-3.5">Roll No.</th>
+                  <th className="px-5 py-3.5">Scholar Number</th>
+                  <th className="px-5 py-3.5">Student Name</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Verified Scan Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {activeSession ? (
+                  filteredAttendees.length > 0 ? (
+                    filteredAttendees.map((s) => (
+                      <tr
+                        key={s.user_id}
+                        className={`transition ${s.is_present ? 'bg-success-soft/30 hover:bg-success-soft/50' : 'hover:bg-soft'}`}
+                      >
+                        <td className="px-5 py-4 font-mono font-semibold text-brand">
+                          {s.roll_number || 'N/A'}
+                        </td>
+                        <td className="px-5 py-4 font-mono text-xs text-muted">
+                          {s.scholar_number || 'N/A'}
+                        </td>
+                        <td className="px-5 py-4 font-medium text-ink">{s.name}</td>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                              s.is_present ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'
+                            }`}
+                          >
+                            {s.is_present ? '🟢 PRESENT' : '🔴 ABSENT'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-xs text-muted">
+                          {s.scanned_at_formatted || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-sm text-muted">
+                        No students match the selected filter.
+                      </td>
+                    </tr>
+                  )
+                ) : (
+                  studentsMasterList.map((s, idx) => (
+                    <tr key={s.user_id || idx} className="hover:bg-soft">
+                      <td className="px-5 py-4 font-mono font-semibold text-brand">
+                        {s.roll_number || 'N/A'}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-xs text-muted">
+                        {s.scholar_number || 'N/A'}
+                      </td>
+                      <td className="px-5 py-4 font-medium text-ink">{s.name}</td>
+                      <td className="px-5 py-4">
+                        <span className="rounded-full bg-soft px-2.5 py-1 text-xs font-medium text-muted">
+                          Standby
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-muted">—</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Wi-Fi Configuration Modal */}
+      {wifiModalOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-overlay p-4 sm:p-5">
+          <div className="my-auto w-full max-w-modal rounded-3xl border border-line bg-surface p-6 shadow-preview sm:p-8">
+            <div className="flex items-start justify-between">
+              <div>
+                <Eyebrow>Classroom Security</Eyebrow>
+                <Title size="page">Wi-Fi Settings</Title>
+              </div>
+              <Button variant="icon" className="size-10 p-0" onClick={() => setWifiModalOpen(false)}>
+                <Icon name="x" />
+              </Button>
+            </div>
+            <div className="mt-2 text-sm text-muted">
+              Only devices connected to this classroom network will be permitted to scan and submit attendance.
+            </div>
+
+            <form onSubmit={handleSaveWifi} className="mt-6 space-y-4">
+              <Field
+                label="Wi-Fi SSID (Network Name)"
+                value={wifiInfo.wifi_ssid}
+                onChange={(e) => setWifiInfo({ ...wifiInfo, wifi_ssid: e.target.value })}
+                required
+              />
+              <Field
+                label="Wi-Fi Password"
+                type="password"
+                value={wifiInfo.wifi_password}
+                onChange={(e) => setWifiInfo({ ...wifiInfo, wifi_password: e.target.value })}
+              />
+              <Field
+                label="Allowed IP Subnet (CIDR)"
+                placeholder="e.g. 10.132.0.0/16 or 192.168.1.0/24"
+                helper="Leave blank to automatically permit the active LAN subnet."
+                value={wifiInfo.configured_network}
+                onChange={(e) => setWifiInfo({ ...wifiInfo, configured_network: e.target.value })}
+              />
+
+              <div className="rounded-xl bg-brand-pale p-4 text-xs text-brand">
+                <div>
+                  Server IP on Campus LAN: <strong>http://{wifiInfo.server_ip}:5001</strong>
+                </div>
+                <div className="mt-1 text-brand-strong">Share this link with students on the Wi-Fi.</div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3">
+                <Button variant="secondary" onClick={() => setWifiModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingWifi}>
+                  {savingWifi ? 'Saving...' : 'Save Wi-Fi Configuration'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Subject Management Modal */}
+      {subjectModalOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-overlay p-4 sm:p-5">
+          <div className="my-auto w-full max-w-modal rounded-3xl border border-line bg-surface p-6 shadow-preview sm:p-8">
+            <div className="flex items-start justify-between">
+              <div>
+                <Eyebrow>Teacher-Defined Courses</Eyebrow>
+                <Title size="page">Manage Subjects</Title>
+              </div>
+              <Button variant="icon" className="size-10 p-0" onClick={() => setSubjectModalOpen(false)}>
+                <Icon name="x" />
+              </Button>
+            </div>
+
+            {subjectError && (
+              <div className="mt-4 rounded-xl border border-danger bg-danger-soft p-3 text-xs text-danger">
+                {subjectError}
+              </div>
+            )}
+
+            {/* List of current subjects */}
+            <div className="mt-5">
+              <div className="text-xs font-bold uppercase tracking-wider text-muted">Your Courses</div>
+              <div className="mt-2 divide-y divide-line rounded-xl border border-line">
+                {subjects.length > 0 ? (
+                  subjects.map((sub) => (
+                    <div key={sub.subject_id} className="flex items-center justify-between p-3 text-sm">
+                      <div>
+                        <span className="font-mono font-bold text-brand">{sub.subject_code}</span> &bull;{' '}
+                        <span className="font-medium text-ink">{sub.subject_name}</span>
+                        <span className="ml-2 text-xs text-muted">(Sem {sub.semester})</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSubject(sub.subject_id)}
+                        className="rounded-lg p-1.5 text-danger hover:bg-danger-soft"
+                        title="Delete Course"
+                      >
+                        <Icon name="trash" className="size-4" />
+                      </button>
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-4 text-center text-xs text-muted">No courses added yet.</div>
+                )}
+              </div>
+            </div>
+
+            {/* Add new subject form */}
+            <form onSubmit={handleAddSubject} className="mt-6 border-t border-line pt-5 space-y-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-muted">Add New Course</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field
+                  label="Course Code"
+                  placeholder="e.g. CS-301"
+                  value={newSubjCode}
+                  onChange={(e) => setNewSubjCode(e.target.value)}
+                  required
+                />
+                <Field
+                  label="Semester"
+                  placeholder="e.g. 5"
+                  type="number"
+                  value={newSubjSem}
+                  onChange={(e) => setNewSubjSem(e.target.value)}
+                  required
+                />
+              </div>
+              <Field
+                label="Course Name"
+                placeholder="e.g. Operating Systems"
+                value={newSubjName}
+                onChange={(e) => setNewSubjName(e.target.value)}
+                required
+              />
+              <div className="flex justify-end gap-3 pt-2">
+                <Button variant="secondary" onClick={() => setSubjectModalOpen(false)}>
+                  Close
+                </Button>
+                <Button type="submit">
+                  <Icon name="plus" className="size-4" /> Add Course
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+export default FacultyPage;
