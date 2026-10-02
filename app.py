@@ -19,6 +19,16 @@ import wifi_manager
 app = Flask(__name__)
 app.config.from_object(Config)
 
+from flask import request
+
+@app.route("/debug", methods=["GET"])
+def debug():
+    return {
+        "remote_addr": request.remote_addr,
+        "x_forwarded_for": request.headers.get("X-Forwarded-For"),
+        "x_real_ip": request.headers.get("X-Real-IP"),
+        "host": request.host
+    }
 # Ensure the database schema + seed data exist no matter how this app is
 # started. main.py's init_db() call only ran under `python main.py` (guarded
 # by `if __name__ == "__main__"`), so gunicorn (`gunicorn app:app`), which
