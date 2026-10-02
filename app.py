@@ -23,9 +23,13 @@ from flask import request
 
 @app.route("/debug", methods=["GET"])
 def debug():
+    forwarded = request.headers.get("X-Forwarded-For")
+
     return {
+        "private_ip": "Not visible to cloud server",
+        "public_ip": forwarded.split(",")[0].strip() if forwarded else None,
         "remote_addr": request.remote_addr,
-        "x_forwarded_for": request.headers.get("X-Forwarded-For"),
+        "x_forwarded_for": forwarded,
         "x_real_ip": request.headers.get("X-Real-IP"),
         "host": request.host
     }
