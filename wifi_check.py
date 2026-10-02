@@ -2,7 +2,7 @@ from flask import Flask, app, request
 
 app = Flask(__name__)
 
-@app.route("/debug")
+@app.route("/debug", methods=["POST"])
 def debug():
     return {
         "remote_addr": request.remote_addr,
