@@ -26,7 +26,7 @@ def debug():
     forwarded = request.headers.get("X-Forwarded-For")
 
     return {
-        "private_ip": "Not visible to cloud server",
+        "private_ip": request.args.get("private_ip"),
         "public_ip": forwarded.split(",")[0].strip() if forwarded else None,
         "remote_addr": request.remote_addr,
         "x_forwarded_for": forwarded,
