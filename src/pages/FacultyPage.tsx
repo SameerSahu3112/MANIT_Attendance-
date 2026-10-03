@@ -654,7 +654,7 @@ export function FacultyPage() {
               </Button>
             </div>
             <div className="mt-2 text-sm text-muted">
-              Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP or CIDR subnet; only addresses in it will be allowed.
+              Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP, CIDR subnet, or inclusive start-end IP range.
             </div>
 
             <form onSubmit={handleSaveWifi} className="mt-6 space-y-4">
@@ -671,9 +671,9 @@ export function FacultyPage() {
                 onChange={(e) => setWifiInfo({ ...wifiInfo, wifi_password: e.target.value })}
               />
               <Field
-                label="Allowed IP Subnet (CIDR)"
-                placeholder="e.g. 192.168.1.25 or 192.168.1.0/24"
-                helper="A single IP allows only that address. Leave blank to use the server's active LAN subnet."
+                label="Allowed IP, Subnet, or Range"
+                placeholder="e.g. 192.168.1.25, 192.168.1.0/24, or 192.168.1.0-192.168.1.254"
+                helper="A range includes both endpoints. Leave blank to use the server's active LAN subnet."
                 value={wifiInfo.configured_network}
                 onChange={(e) => setWifiInfo({ ...wifiInfo, configured_network: e.target.value })}
               />

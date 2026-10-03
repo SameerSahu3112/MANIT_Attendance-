@@ -63,6 +63,26 @@ class WifiManagerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wifi_manager.normalize_allowed_network("invalid")
 
+    def test_inclusive_ip_range_allowlist(self):
+        self.write_config(
+            allowed_ip_or_subnet="202.89.79.0-202.89.79.254",
+            enforce_wifi_restriction=True,
+        )
+
+        for address in ("202.89.79.0", "202.89.79.1", "202.89.79.254"):
+            self.assertTrue(wifi_manager.is_client_allowed(address)[0], address)
+        for address in ("202.89.78.254", "202.89.79.255", "202.89.80.0"):
+            self.assertFalse(wifi_manager.is_client_allowed(address)[0], address)
+
+    def test_ip_range_must_be_valid_ordered_and_same_version(self):
+        for value in (
+            "202.89.79.255-202.89.79.0",
+            "202.89.79.0-2001:db8::1",
+            "202.89.79.0-invalid",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                wifi_manager.normalize_allowed_network(value)
+
 
 if __name__ == "__main__":
     unittest.main()

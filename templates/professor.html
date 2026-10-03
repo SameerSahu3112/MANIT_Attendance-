@@ -33,7 +33,7 @@
     </div>
 
     <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-      Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP or CIDR subnet; only addresses in it will be allowed.
+      Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP, CIDR subnet, or inclusive start-end IP range.
     </p>
 
     <form id="wifi-config-form">
@@ -48,9 +48,9 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="cfg-allowed-subnet">Allowed IP Address or Subnet (CIDR)</label>
-        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.25 or 192.168.1.0/24" value="{{ wifi_info.configured_network }}">
-        <small class="form-help">A single IP allows only that address. Leave blank to use the server's active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
+        <label class="form-label" for="cfg-allowed-subnet">Allowed IP, Subnet, or Range</label>
+        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.25, 192.168.1.0/24, or 192.168.1.0-192.168.1.254" value="{{ wifi_info.configured_network }}">
+        <small class="form-help">A range includes both endpoints. Leave blank to use the server's active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
       </div>
 
       <div style="background: #F8FAFC; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 1.25rem; font-size: 0.85rem;">
@@ -107,7 +107,7 @@
 </div>
 
     <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-      Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP or CIDR subnet; only addresses in it will be allowed.
+      Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP, CIDR subnet, or inclusive start-end IP range.
     </p>
 
     <form id="wifi-config-form">
@@ -122,9 +122,9 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="cfg-allowed-subnet">Allowed IP Address or Subnet (CIDR)</label>
-        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.25 or 192.168.1.0/24" value="{{ wifi_info.configured_network }}">
-        <small class="form-help">A single IP allows only that address. Leave blank to use the server's active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
+        <label class="form-label" for="cfg-allowed-subnet">Allowed IP, Subnet, or Range</label>
+        <input id="cfg-allowed-subnet" type="text" class="form-control" placeholder="e.g. 192.168.1.25, 192.168.1.0/24, or 192.168.1.0-192.168.1.254" value="{{ wifi_info.configured_network }}">
+        <small class="form-help">A range includes both endpoints. Leave blank to use the server's active LAN subnet ({{ wifi_info.effective_subnet }}).</small>
       </div>
 
       <div style="background: #F8FAFC; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 1.25rem; font-size: 0.85rem;">

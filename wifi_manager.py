@@ -49,15 +49,22 @@ def save_wifi_config(config):
         return False
 
 def normalize_allowed_network(value):
-    """Normalize an IP address or CIDR network for use as the access allowlist."""
+    """Normalize an IP, CIDR subnet, or inclusive start-end IP range."""
     if not isinstance(value, str):
-        raise ValueError("Enter a valid IP address or CIDR subnet.")
+        raise ValueError("Enter a valid IP address, CIDR subnet, or IP range.")
 
     value = value.strip()
     if not value:
         return ""
 
     try:
+        if "-" in value:
+            start_text, end_text = (part.strip() for part in value.split("-", 1))
+            start = ipaddress.ip_address(start_text)
+            end = ipaddress.ip_address(end_text)
+            if start.version != end.version or start > end:
+                raise ValueError
+            return f"{start}-{end}"
         if "/" in value:
             network = ipaddress.ip_network(value, strict=False)
         else:
@@ -65,7 +72,7 @@ def normalize_allowed_network(value):
             prefix = 32 if address.version == 4 else 128
             network = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
     except ValueError as e:
-        raise ValueError("Enter a valid IP address or CIDR subnet.") from e
+        raise ValueError("Enter a valid IP address, CIDR subnet, or ordered IP range.") from e
 
     return str(network)
 
@@ -125,6 +132,8 @@ def get_effective_network():
         return None
     allowed = allowed.strip()
     if allowed:
+        if "-" in allowed:
+            return None
         try:
             return ipaddress.ip_network(normalize_allowed_network(allowed), strict=False)
         except ValueError:
@@ -160,6 +169,19 @@ def is_client_allowed(remote_addr):
         return False, "Invalid allowed IP address or subnet configuration"
     allowed = allowed.strip()
     if allowed:
+        if "-" in allowed:
+            try:
+                normalized_range = normalize_allowed_network(allowed)
+                start_text, end_text = normalized_range.split("-", 1)
+                start = ipaddress.ip_address(start_text)
+                end = ipaddress.ip_address(end_text)
+            except ValueError:
+                return False, f"Invalid allowed IP range: {allowed}"
+            if client_ip.version != start.version:
+                return False, f"Client IP {client_ip} is outside the allowed IP range {normalized_range}"
+            if start <= client_ip <= end:
+                return True, f"Client IP {client_ip} in allowed IP range {normalized_range}"
+            return False, f"Client IP {client_ip} outside allowed IP range {normalized_range}"
         try:
             net = ipaddress.ip_network(normalize_allowed_network(allowed), strict=False)
         except ValueError:
@@ -180,12 +202,15 @@ def get_network_summary():
     config = load_wifi_config()
     local_ip = get_local_ip()
     net = get_effective_network()
+    configured_network = config.get("allowed_ip_or_subnet")
+    if not isinstance(configured_network, str):
+        configured_network = ""
 
     return {
         "wifi_ssid": config.get("wifi_ssid", "MANIT"),
         "wifi_password": config.get("wifi_password", ""),
-        "configured_network": config.get("allowed_ip_or_subnet") if isinstance(config.get("allowed_ip_or_subnet"), str) else "",
-        "effective_subnet": str(net) if net else "No valid network configured",
+        "configured_network": configured_network,
+        "effective_subnet": configured_network or (str(net) if net else "No valid network configured"),
         "server_ip": local_ip,
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
         "gateway": config.get("gateway", ""),
