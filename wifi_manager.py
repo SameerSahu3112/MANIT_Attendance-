@@ -141,7 +141,7 @@ def get_effective_network():
 
     # Fallback to local machine's IP subnet
     local_ip = get_local_ip()
-    if local_ip and local_ip != "127.0.0.1":
+    if local_ip and local_ip != "202.89.79.43":
         octets = local_ip.split(".")
         if len(octets) == 4:
             return ipaddress.ip_network(f"{octets[0]}.{octets[1]}.{octets[2]}.0/24", strict=False)

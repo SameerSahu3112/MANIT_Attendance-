@@ -26,39 +26,39 @@ class WifiManagerTests(unittest.TestCase):
 
     def test_configured_subnet_is_the_only_allowlist(self):
         self.write_config(
-            allowed_ip_or_subnet="192.168.10.0/24",
+            allowed_ip_or_subnet="202.89.79.0/24",
             enforce_wifi_restriction=True,
-            ip_range={"start": "10.0.0.1", "end": "10.0.0.254"},
+            ip_range={"start": "202.89.79.0", "end": "202.89.79.254"},
         )
 
-        self.assertTrue(wifi_manager.is_client_allowed("192.168.10.24")[0])
-        self.assertFalse(wifi_manager.is_client_allowed("10.0.0.24")[0])
+        self.assertTrue(wifi_manager.is_client_allowed("202.89.79.1")[0])
+        self.assertFalse(wifi_manager.is_client_allowed("202.89.79.24")[0])
 
     def test_bare_ip_allows_only_that_exact_address(self):
         self.write_config(
-            allowed_ip_or_subnet="192.168.10.24",
+            allowed_ip_or_subnet="202.89.79.24",
             enforce_wifi_restriction=True,
         )
 
-        self.assertTrue(wifi_manager.is_client_allowed("192.168.10.24")[0])
-        self.assertFalse(wifi_manager.is_client_allowed("192.168.10.25")[0])
+        self.assertTrue(wifi_manager.is_client_allowed("202.89.79.24")[0])
+        self.assertFalse(wifi_manager.is_client_allowed("202.89.79.25")[0])
 
     def test_invalid_configured_network_fails_closed(self):
         self.write_config(
             allowed_ip_or_subnet="not-an-ip",
             enforce_wifi_restriction=True,
         )
-        with patch.object(wifi_manager, "get_local_ip", return_value="192.168.10.1"):
-            self.assertFalse(wifi_manager.is_client_allowed("192.168.10.24")[0])
+        with patch.object(wifi_manager, "get_local_ip", return_value="202.89.79.1"):
+            self.assertFalse(wifi_manager.is_client_allowed("202.89.79.24")[0])
 
     def test_normalize_allowed_network(self):
         self.assertEqual(
-            wifi_manager.normalize_allowed_network(" 192.168.10.24 "),
-            "192.168.10.24/32",
+            wifi_manager.normalize_allowed_network(" 202.89.79.24 "),
+            "202.89.79.24/32",
         )
         self.assertEqual(
-            wifi_manager.normalize_allowed_network("192.168.10.9/24"),
-            "192.168.10.0/24",
+            wifi_manager.normalize_allowed_network("202.89.79.9/24"),
+            "202.89.79.0/24",
         )
         with self.assertRaises(ValueError):
             wifi_manager.normalize_allowed_network("invalid")

@@ -57,8 +57,11 @@ def get_real_client_ip():
 @app.before_request
 def restrict_to_classroom_network():
     """Prevent access from outside the configured classroom Wi-Fi."""
-    # Allow static assets and favicon to load without restriction
-    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+    # Let the blocked screen load its app bundle and retrieve safe network diagnostics.
+    if (
+        request.path.startswith(("/static/", "/assets/"))
+        or request.path in ("/favicon.ico", "/debug-wifi", "/wifi-blocked")
+    ):
         return None
 
     client_ip = get_real_client_ip()
@@ -78,7 +81,7 @@ def restrict_to_classroom_network():
         print(f"[DEBUG] ===== ACCESS GRANTED =====")
         return None
 
-    print(f"[DEBUG] ===== ACCESS DENIED - Showing wifi_blocked.html =====")
+    print("[DEBUG] ===== ACCESS DENIED - Redirecting to Wi-Fi restriction page =====")
     info = wifi_manager.get_network_summary()
     print(f"[DEBUG] Network info: {info}")
     
@@ -89,7 +92,7 @@ def restrict_to_classroom_network():
             "network_info": info
         }), 403
 
-    return render_template("wifi_blocked.html", info=info, client_ip=client_ip), 403
+    return redirect(url_for("serve_wifi_blocked_page"))
 
 
 # -------------------------------------------------------------

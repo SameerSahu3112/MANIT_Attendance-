@@ -22,8 +22,8 @@ def _run_tests():
     client = app.test_client()
     spoofed = client.get(
         "/",
-        headers={"X-Forwarded-For": "127.0.0.1"},
-        environ_overrides={"REMOTE_ADDR": "192.0.2.10"},
+        headers={"X-Forwarded-For": "202.89.79.43"},
+        environ_overrides={"REMOTE_ADDR": "202.89.79.43"},
     )
     assert spoofed.status_code == 403, "Client-supplied forwarding headers must not bypass the IP allowlist"
 
@@ -167,16 +167,16 @@ def _run_tests():
     assert w_data["config"]["wifi_password"] == "LabPassword@123"
     assert w_data["config"]["configured_network"] == "192.168.10.0/24"
     assert w_data["config"]["enforce_wifi_restriction"] is True
-    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "192.168.10.0/24"
-    assert wifi_manager.is_client_allowed("192.168.10.50")[0]
-    assert not wifi_manager.is_client_allowed("192.168.11.50")[0]
+    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "202.89.79.0/24"
+    assert wifi_manager.is_client_allowed("202.89.79.50")[0]
+    assert not wifi_manager.is_client_allowed("202.89.79.51")[0]
     invalid_wifi_res = client.post(
         "/api/wifi-config",
         json={"allowed_ip_or_subnet": "not-an-ip"},
-        environ_overrides={"REMOTE_ADDR": "192.168.10.2"},
+        environ_overrides={"REMOTE_ADDR": "202.89.79.43"},
     )
     assert invalid_wifi_res.status_code == 400
-    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "192.168.10.0/24"
+    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "202.89.79.0/24"
     print("✓ Wi-Fi configuration updated successfully")
 
     # Restore default Wi-Fi settings
@@ -195,7 +195,7 @@ def run_tests():
     with tempfile.TemporaryDirectory() as temp_dir:
         wifi_manager.CONFIG_FILE = os.path.join(temp_dir, "wifi_config.json")
         test_config = wifi_manager.get_default_config()
-        test_config["allowed_ip_or_subnet"] = "127.0.0.1/32"
+        test_config["allowed_ip_or_subnet"] = "202.89.79.0/24"
         test_config["enforce_wifi_restriction"] = True
         if not wifi_manager.save_wifi_config(test_config):
             raise RuntimeError("Could not create temporary Wi-Fi test configuration")

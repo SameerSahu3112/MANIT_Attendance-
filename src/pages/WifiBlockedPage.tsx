@@ -17,7 +17,7 @@ export function WifiBlockedPage() {
   }>({
     detected_ip: 'Detecting...',
     wifi_ssid: 'MANIT Campus Wi-Fi',
-    configured_network: '10.132.0.0/16',
+    configured_network: '202.89.79.0-202.89.79.254',
     allowed: false,
   });
 
@@ -30,7 +30,10 @@ export function WifiBlockedPage() {
         allowed: data.allowed,
         reason: data.reason,
         wifi_ssid: data.config?.wifi_ssid || 'MANIT Campus Wi-Fi',
-        configured_network: data.effective_network || '10.132.0.0/16',
+        configured_network:
+          data.config?.allowed_ip_or_subnet ||
+          data.effective_network ||
+          '202.89.79.0-202.89.79.254',
       });
       setRetried(true);
     } catch {
