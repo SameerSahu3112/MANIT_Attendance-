@@ -10,14 +10,8 @@ def get_default_config():
         "wifi_ssid": "MANIT",
         "wifi_password": "",
         "allowed_ip_or_subnet": "202.89.0.0/16",
-        "enforce_wifi_restriction": True,  # FORCE RESTRICTION ON BY DEFAULT
-        "allow_localhost": False,  # DISABLE LOCALHOST BY DEFAULT TO TEST
+        "enforce_wifi_restriction": True,
         "use_dhcp": True,
-        "ip_range": {
-            "start": "202.89.79.1",
-            "end": "202.89.79.254",
-            "subnet_mask": "255.255.0.0"
-        },
         "gateway": "202.89.79.1",
         "dns": [
             "10.3.1.1",
@@ -41,19 +35,7 @@ def load_wifi_config():
     else:
         print(f"[DEBUG] Config file not found, using defaults")
     
-    # Override with environment variables if set (for Render/deployment)
-    if os.getenv("WIFI_ENFORCE_RESTRICTION"):
-        config["enforce_wifi_restriction"] = os.getenv("WIFI_ENFORCE_RESTRICTION").lower() in ["true", "1", "yes"]
-    if os.getenv("WIFI_IP_RANGE_START"):
-        if "ip_range" not in config:
-            config["ip_range"] = {}
-        config["ip_range"]["start"] = os.getenv("WIFI_IP_RANGE_START")
-    if os.getenv("WIFI_IP_RANGE_END"):
-        if "ip_range" not in config:
-            config["ip_range"] = {}
-        config["ip_range"]["end"] = os.getenv("WIFI_IP_RANGE_END")
-    
-    print(f"[DEBUG] Final config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, ip_range={config.get('ip_range')}")
+    print(f"[DEBUG] Final config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
     return config
 
 def save_wifi_config(config):
@@ -65,6 +47,27 @@ def save_wifi_config(config):
     except Exception as e:
         print(f"[WIFI CONFIG ERROR] Failed to save {CONFIG_FILE}: {e}")
         return False
+
+def normalize_allowed_network(value):
+    """Normalize an IP address or CIDR network for use as the access allowlist."""
+    if not isinstance(value, str):
+        raise ValueError("Enter a valid IP address or CIDR subnet.")
+
+    value = value.strip()
+    if not value:
+        return ""
+
+    try:
+        if "/" in value:
+            network = ipaddress.ip_network(value, strict=False)
+        else:
+            address = ipaddress.ip_address(value)
+            prefix = 32 if address.version == 4 else 128
+            network = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+    except ValueError as e:
+        raise ValueError("Enter a valid IP address or CIDR subnet.") from e
+
+    return str(network)
 
 def get_local_ip():
     """Detect the local machine's primary LAN / Wi-Fi IP address."""
@@ -115,23 +118,17 @@ def set_allowed_network_from_ip(client_ip, prefix_len=24):
 
 
 def get_effective_network():
-    """Returns the effective ipaddress.IPv4Network for the Wi-Fi network."""
+    """Return the configured allowlist, or the host LAN subnet when none is configured."""
     config = load_wifi_config()
-    allowed = config.get("allowed_ip_or_subnet", "").strip()
+    allowed = config.get("allowed_ip_or_subnet") or ""
+    if not isinstance(allowed, str):
+        return None
+    allowed = allowed.strip()
     if allowed:
         try:
-            if "/" in allowed:
-                return ipaddress.ip_network(allowed, strict=False)
-            else:
-                # If a single IP was given like 192.168.1.45, treat as /24 subnet for the Wi-Fi LAN
-                ip_obj = ipaddress.ip_address(allowed)
-                if ip_obj.version == 4:
-                    octets = allowed.split(".")
-                    if len(octets) == 4:
-                        return ipaddress.ip_network(f"{octets[0]}.{octets[1]}.{octets[2]}.0/24", strict=False)
-                return ipaddress.ip_network(f"{allowed}/32", strict=False)
+            return ipaddress.ip_network(normalize_allowed_network(allowed), strict=False)
         except ValueError:
-            pass
+            return None
 
     # Fallback to local machine's IP subnet
     local_ip = get_local_ip()
@@ -140,19 +137,6 @@ def get_effective_network():
         if len(octets) == 4:
             return ipaddress.ip_network(f"{octets[0]}.{octets[1]}.{octets[2]}.0/24", strict=False)
     return None
-
-def is_ip_in_range(ip_str, start_ip, end_ip):
-    """Check if an IP address is within the specified range."""
-    try:
-        ip = ipaddress.ip_address(ip_str)
-        start = ipaddress.ip_address(start_ip)
-        end = ipaddress.ip_address(end_ip)
-        result = start <= ip <= end
-        print(f"[RANGE CHECK] IP {ip_str} ({int(ip)}) in range {start_ip} ({int(start)}) - {end_ip} ({int(end)}): {result}")
-        return result
-    except ValueError as e:
-        print(f"[RANGE CHECK ERROR] {e}")
-        return False
 
 def is_client_allowed(remote_addr):
     """Validate whether client's IP is allowed by Wi-Fi rules."""
@@ -171,23 +155,17 @@ def is_client_allowed(remote_addr):
     except ValueError:
         return False, f"Invalid client IP: {remote_addr}"
 
-    # Always allow loopback for host teacher machine if configured
-    if config.get("allow_localhost", True) and client_ip.is_loopback:
-        return True, "Localhost allowed"
-
-    # Check if specific IP range is configured
-    ip_range = config.get("ip_range", {})
-    print(f"[WIFI CHECK] IP range config: {ip_range}")
-    
-    if ip_range and "start" in ip_range and "end" in ip_range:
-        print(f"[WIFI CHECK] Checking IP range: {ip_range['start']} to {ip_range['end']}")
-        if is_ip_in_range(remote_addr, ip_range["start"], ip_range["end"]):
-            return True, f"Client IP {remote_addr} in allowed range {ip_range['start']}-{ip_range['end']}"
-        else:
-            return False, f"Client IP {remote_addr} not in allowed range {ip_range['start']}-{ip_range['end']}"
-
-    # Fallback to subnet check if no IP range is configured
-    net = get_effective_network()
+    allowed = config.get("allowed_ip_or_subnet") or ""
+    if not isinstance(allowed, str):
+        return False, "Invalid allowed IP address or subnet configuration"
+    allowed = allowed.strip()
+    if allowed:
+        try:
+            net = ipaddress.ip_network(normalize_allowed_network(allowed), strict=False)
+        except ValueError:
+            return False, f"Invalid allowed IP address or subnet: {allowed}"
+    else:
+        net = get_effective_network()
     print(f"[WIFI CHECK] Effective network: {net}")
     
     if net:
@@ -195,31 +173,21 @@ def is_client_allowed(remote_addr):
             return True, f"Client IP {client_ip} in allowed network {net}"
         return False, f"Client IP {client_ip} not in Wi-Fi network {net}"
 
-    # No specific range or network configured - block everything except localhost
-    return False, f"Client IP {client_ip} is not in allowed range"
+    return False, f"Client IP {client_ip} is not in an allowed network"
 
 def get_network_summary():
     """Return summary dictionary for UI and startup banner."""
     config = load_wifi_config()
     local_ip = get_local_ip()
     net = get_effective_network()
-    ip_range = config.get("ip_range", {})
-    
-    # Determine what to show as the effective subnet/range
-    if ip_range and "start" in ip_range and "end" in ip_range:
-        effective_range = f"{ip_range['start']}-{ip_range['end']}"
-    else:
-        effective_range = str(net) if net else "10.132.0.0/16"
-    
+
     return {
         "wifi_ssid": config.get("wifi_ssid", "MANIT"),
         "wifi_password": config.get("wifi_password", ""),
-        "configured_network": config.get("allowed_ip_or_subnet") or (str(net) if net else "Auto LAN"),
-        "effective_subnet": effective_range,
+        "configured_network": config.get("allowed_ip_or_subnet") if isinstance(config.get("allowed_ip_or_subnet"), str) else "",
+        "effective_subnet": str(net) if net else "No valid network configured",
         "server_ip": local_ip,
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
-        "allow_localhost": config.get("allow_localhost", True),
-        "ip_range": ip_range,
         "gateway": config.get("gateway", ""),
         "dns": config.get("dns", [])
     }

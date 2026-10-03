@@ -654,7 +654,7 @@ export function FacultyPage() {
               </Button>
             </div>
             <div className="mt-2 text-sm text-muted">
-              Only devices connected to this classroom network will be permitted to scan and submit attendance.
+              Access is matched against the visitor's IP address, not the Wi-Fi name (SSID). Enter an exact IP or CIDR subnet; only addresses in it will be allowed.
             </div>
 
             <form onSubmit={handleSaveWifi} className="mt-6 space-y-4">
@@ -672,8 +672,8 @@ export function FacultyPage() {
               />
               <Field
                 label="Allowed IP Subnet (CIDR)"
-                placeholder="e.g. 10.132.0.0/16 or 192.168.1.0/24"
-                helper="Leave blank to automatically permit the active LAN subnet."
+                placeholder="e.g. 192.168.1.25 or 192.168.1.0/24"
+                helper="A single IP allows only that address. Leave blank to use the server's active LAN subnet."
                 value={wifiInfo.configured_network}
                 onChange={(e) => setWifiInfo({ ...wifiInfo, configured_network: e.target.value })}
               />

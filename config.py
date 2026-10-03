@@ -11,8 +11,8 @@ class Config:
 
     # Wi-Fi / LAN Classroom restriction
     _wifi_cfg = load_wifi_config()
-    NETWORK_ONLY = os.environ.get('NETWORK_ONLY', str(_wifi_cfg.get('10.132.0.0/16', True))).lower() in ('1', 'true', 'yes', 'on')
-    ALLOWED_NETWORK = os.environ.get('ALLOWED_NETWORK', _wifi_cfg.get('10.132.0.0/16', ''))
+    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', True)
+    ALLOWED_NETWORK = _wifi_cfg.get('allowed_ip_or_subnet', '')
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 

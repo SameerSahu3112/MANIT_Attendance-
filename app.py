@@ -46,61 +46,7 @@ except Exception as _init_err:
 
 
 def get_real_client_ip():
-    """
-    Return the original client's IP address.
-
-    Render (and most hosts) put the request through one or more internal
-    proxy hops before it reaches this app, so request.remote_addr alone is
-    just the last hop's own address, not the visitor's. Standard practice
-    is X-Forwarded-For: "client, hop1, hop2, ...", appended to left-to-right
-    as the request passes through each proxy - the FIRST entry is always
-    the original client, no matter how many internal hops a platform adds
-    after it (which can vary and isn't something we can reliably guess).
-    """
-    # Don't treat localhost as special - we want the real client IP even if it looks like localhost
-    # Try multiple headers in order of preference
-    
-    # Try X-Forwarded-For first (most common for Render)
-    xff = request.headers.get("X-Forwarded-For", "")
-    if xff:
-        # X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
-        # The first one is the original client
-        ips = [ip.strip() for ip in xff.split(",")]
-        if ips and ips[0] and ips[0] not in ['127.0.0.1', 'localhost', '::1']:
-            print(f"[IP DETECTION] Using X-Forwarded-For first IP: {ips[0]}")
-            return ips[0]
-    
-    # Try CF-Connecting-IP (Cloudflare)
-    cf_ip = request.headers.get("CF-Connecting-IP", "")
-    if cf_ip and cf_ip not in ['127.0.0.1', 'localhost', '::1']:
-        print(f"[IP DETECTION] Using CF-Connecting-IP: {cf_ip}")
-        return cf_ip.strip()
-    
-    # Try True-Client-IP (Akamai and Cloudflare Enterprise)
-    true_client_ip = request.headers.get("True-Client-IP", "")
-    if true_client_ip and true_client_ip not in ['127.0.0.1', 'localhost', '::1']:
-        print(f"[IP DETECTION] Using True-Client-IP: {true_client_ip}")
-        return true_client_ip.strip()
-    
-    # Try X-Real-IP header (some proxies use this)
-    real_ip = request.headers.get("X-Real-IP", "")
-    if real_ip and real_ip not in ['127.0.0.1', 'localhost', '::1']:
-        print(f"[IP DETECTION] Using X-Real-IP: {real_ip}")
-        return real_ip.strip()
-    
-    # Fall back to remote_addr if it's not localhost
-    if request.remote_addr not in ['127.0.0.1', 'localhost', '::1']:
-        print(f"[IP DETECTION] Using remote_addr: {request.remote_addr}")
-        return request.remote_addr
-    
-    # Last resort: try to get from X-Forwarded-For even if it's localhost
-    if xff:
-        ips = [ip.strip() for ip in xff.split(",")]
-        if ips and ips[0]:
-            print(f"[IP DETECTION] Using X-Forwarded-For as last resort: {ips[0]}")
-            return ips[0]
-    
-    print(f"[IP DETECTION] No valid IP found, using remote_addr: {request.remote_addr}")
+    """Return the socket peer IP; client-supplied forwarding headers are not trusted."""
     return request.remote_addr
 
 
@@ -113,15 +59,6 @@ def restrict_to_classroom_network():
     """Prevent access from outside the configured classroom Wi-Fi."""
     # Allow static assets and favicon to load without restriction
     if request.path.startswith("/static/") or request.path == "/favicon.ico":
-        return None
-
-    # Allow debug endpoint without restriction for troubleshooting
-    if request.path == "/debug-wifi":
-        return None
-
-    # TEMPORARY: Allow bypass with query parameter for testing
-    if request.args.get("bypass_wifi") == "true":
-        print(f"[DEBUG] ===== WIFI RESTRICTION BYPASSED =====")
         return None
 
     client_ip = get_real_client_ip()
@@ -274,26 +211,17 @@ def debug_wifi():
     config = wifi_manager.load_wifi_config()
     client_ip = get_real_client_ip()
     allowed, reason = wifi_manager.is_client_allowed(client_ip)
-    
-    # Get all IP-related headers
-    ip_headers = {
-        "X-Forwarded-For": request.headers.get("X-Forwarded-For", "none"),
-        "X-Real-IP": request.headers.get("X-Real-IP", "none"),
-        "remote_addr": request.remote_addr,
-        "CF-Connecting-IP": request.headers.get("CF-Connecting-IP", "none"),
-        "True-Client-IP": request.headers.get("True-Client-IP", "none")
-    }
-    
+
     return jsonify({
-        "config": config,
+        "config": {
+            "wifi_ssid": config.get("wifi_ssid", "MANIT"),
+            "allowed_ip_or_subnet": config.get("allowed_ip_or_subnet", ""),
+        },
         "detected_ip": client_ip,
         "allowed": allowed,
         "reason": reason,
         "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None,
-        "ip_range": config.get("ip_range", {}),
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
-        "all_ip_headers": ip_headers,
-        "request_path": request.path
     })
 
 
@@ -1744,13 +1672,18 @@ def api_wifi_config():
     current = wifi_manager.load_wifi_config()
 
     if "wifi_ssid" in data:
-        current["wifi_ssid"] = data["wifi_ssid"].strip()
+        current["wifi_ssid"] = str(data["wifi_ssid"]).strip()
     if "wifi_password" in data:
-        current["wifi_password"] = data["wifi_password"].strip()
+        current["wifi_password"] = str(data["wifi_password"]).strip()
     if "allowed_ip_or_subnet" in data:
-        current["allowed_ip_or_subnet"] = data["allowed_ip_or_subnet"].strip()
-    if "enforce_wifi_restriction" in data:
-        current["enforce_wifi_restriction"] = bool(data["enforce_wifi_restriction"])
+        try:
+            current["allowed_ip_or_subnet"] = wifi_manager.normalize_allowed_network(
+                data["allowed_ip_or_subnet"]
+            )
+        except ValueError as e:
+            return jsonify({"success": False, "message": str(e)}), 400
+
+    current["enforce_wifi_restriction"] = True
 
     saved = wifi_manager.save_wifi_config(current)
     return jsonify({

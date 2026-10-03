@@ -1,8 +1,11 @@
 from app import app
 from db import init_db
 import wifi_manager
+import os
+import tempfile
 
-def run_tests():
+
+def _run_tests():
     print("--- 1. Testing Database & Schema Initialization ---")
     assert init_db(), "Database initialization failed"
     print("✓ Database initialized successfully")
@@ -13,10 +16,16 @@ def run_tests():
     print(f"✓ Wi-Fi Config: SSID={info['wifi_ssid']}, Subnet={info['effective_subnet']}")
 
     allowed, reason = wifi_manager.is_client_allowed("127.0.0.1")
-    assert allowed, f"Localhost should be allowed: {reason}"
-    print("✓ Localhost Wi-Fi bypass check passed")
+    assert allowed, f"Configured test IP should be allowed: {reason}"
+    print("✓ Configured test IP allowed")
 
     client = app.test_client()
+    spoofed = client.get(
+        "/",
+        headers={"X-Forwarded-For": "127.0.0.1"},
+        environ_overrides={"REMOTE_ADDR": "192.0.2.10"},
+    )
+    assert spoofed.status_code == 403, "Client-supplied forwarding headers must not bypass the IP allowlist"
 
     print("\n--- 3. Testing Landing Page & Auth Routes ---")
     res = client.get("/")
@@ -156,6 +165,18 @@ def run_tests():
     w_data = wifi_res.get_json()
     assert w_data["config"]["wifi_ssid"] == "MANIT_ECE_LAB"
     assert w_data["config"]["wifi_password"] == "LabPassword@123"
+    assert w_data["config"]["configured_network"] == "192.168.10.0/24"
+    assert w_data["config"]["enforce_wifi_restriction"] is True
+    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "192.168.10.0/24"
+    assert wifi_manager.is_client_allowed("192.168.10.50")[0]
+    assert not wifi_manager.is_client_allowed("192.168.11.50")[0]
+    invalid_wifi_res = client.post(
+        "/api/wifi-config",
+        json={"allowed_ip_or_subnet": "not-an-ip"},
+        environ_overrides={"REMOTE_ADDR": "192.168.10.2"},
+    )
+    assert invalid_wifi_res.status_code == 400
+    assert wifi_manager.load_wifi_config()["allowed_ip_or_subnet"] == "192.168.10.0/24"
     print("✓ Wi-Fi configuration updated successfully")
 
     # Restore default Wi-Fi settings
@@ -163,10 +184,26 @@ def run_tests():
         "wifi_ssid": "MANIT_Classroom_WiFi",
         "wifi_password": "YourWifiPasswordHere",
         "allowed_ip_or_subnet": ""
-    })
+    }, environ_overrides={"REMOTE_ADDR": "192.168.10.2"})
     print("✓ Restored default Wi-Fi config")
 
     print("\n🎉 ALL TESTS PASSED SUCCESSFULLY! 100% OPERATIONAL.")
+
+
+def run_tests():
+    original_config_file = wifi_manager.CONFIG_FILE
+    with tempfile.TemporaryDirectory() as temp_dir:
+        wifi_manager.CONFIG_FILE = os.path.join(temp_dir, "wifi_config.json")
+        test_config = wifi_manager.get_default_config()
+        test_config["allowed_ip_or_subnet"] = "127.0.0.1/32"
+        test_config["enforce_wifi_restriction"] = True
+        if not wifi_manager.save_wifi_config(test_config):
+            raise RuntimeError("Could not create temporary Wi-Fi test configuration")
+        try:
+            _run_tests()
+        finally:
+            wifi_manager.CONFIG_FILE = original_config_file
+
 
 if __name__ == "__main__":
     run_tests()
