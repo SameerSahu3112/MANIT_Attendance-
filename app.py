@@ -91,7 +91,7 @@ def restrict_to_classroom_network():
         print(f"[DEBUG] ===== ACCESS GRANTED =====")
         return None
 
-    print("[DEBUG] ===== ACCESS DENIED - Redirecting to Wi-Fi restriction page =====")
+    print("[DEBUG] ===== ACCESS DENIED - Rendering Wi-Fi restriction page =====")
     info = wifi_manager.get_network_summary()
     print(f"[DEBUG] Network info: {info}")
     
@@ -102,7 +102,12 @@ def restrict_to_classroom_network():
             "network_info": info
         }), 403
 
-    return redirect(url_for("serve_wifi_blocked_page"))
+    return render_template(
+        "wifi_blocked.html",
+        info=info,
+        client_ip=client_ip,
+        forwarded_for=request.headers.get("X-Forwarded-For", ""),
+    ), 403
 
 
 # -------------------------------------------------------------
@@ -811,11 +816,18 @@ def history():
 
 @app.route("/wifi-blocked")
 def serve_wifi_blocked_page():
-    """Serve the Wi-Fi blocked page."""
-    if should_serve_react():
-        return send_from_directory(DIST_DIR, "index.html")
+    """Serve the standalone Wi-Fi restriction page without requiring React assets."""
     info = wifi_manager.get_network_summary()
-    return render_template("wifi_blocked.html", info=info, client_ip=get_real_client_ip()), 403
+    client_ip = get_real_client_ip()
+    allowed, reason = wifi_manager.is_client_allowed(client_ip)
+    return render_template(
+        "wifi_blocked.html",
+        info=info,
+        client_ip=client_ip,
+        forwarded_for=request.headers.get("X-Forwarded-For", ""),
+        allowed=allowed,
+        reason=reason,
+    ), 200 if allowed else 403
 
 
 # -------------------------------------------------------------

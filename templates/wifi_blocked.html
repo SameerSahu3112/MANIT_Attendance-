@@ -1,62 +1,168 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Classroom Wi-Fi Required - MANIT Attendance</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📶</text></svg>">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Classroom Wi-Fi Required | MANIT Attendance</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #15212b;
+      background: #0a3435;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 20% 15%, rgb(232 185 73 / 18%), transparent 32%),
+        radial-gradient(ellipse at 85% 75%, rgb(131 184 177 / 18%), transparent 35%),
+        #0a3435;
+    }
+    main {
+      width: min(100%, 550px);
+      padding: clamp(24px, 6vw, 42px);
+      border: 1px solid #e2e7eb;
+      border-radius: 24px;
+      background: #fff;
+      box-shadow: 0 24px 70px rgb(0 0 0 / 20%);
+    }
+    .icon {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 22px;
+      display: grid;
+      place-items: center;
+      border-radius: 18px;
+      background: #fbf2d9;
+      color: #9b6b0d;
+      font-size: 30px;
+    }
+    header { text-align: center; }
+    .eyebrow {
+      color: #9b6b0d;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 9px 0 10px;
+      color: #15212b;
+      font-size: clamp(24px, 5vw, 30px);
+      line-height: 1.2;
+    }
+    header p, .hint { color: #64727e; line-height: 1.6; }
+    header p { margin: 0; font-size: 14px; }
+    section {
+      margin-top: 26px;
+      padding: 18px;
+      border: 1px solid #e2e7eb;
+      border-radius: 16px;
+      background: #f7f8fa;
+    }
+    section h2 {
+      margin: 0 0 14px;
+      color: #64727e;
+      font-size: 12px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    dl { margin: 0; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 0;
+      border-bottom: 1px solid #e2e7eb;
+      font-size: 14px;
+    }
+    .row:last-child { border-bottom: 0; padding-bottom: 0; }
+    dt { color: #64727e; flex: 0 0 auto; }
+    dd {
+      margin: 0;
+      max-width: 65%;
+      overflow-wrap: anywhere;
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+    }
+    .denied { color: #b74a4a; }
+    .allowed { color: #16845f; }
+    .hint { margin: 18px 0; text-align: center; font-size: 14px; }
+    button {
+      width: 100%;
+      min-height: 48px;
+      border: 0;
+      border-radius: 12px;
+      background: #145b58;
+      color: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: #0e4b48; }
+    @media (max-width: 420px) {
+      body { padding: 14px; }
+      main { padding: 24px 18px; border-radius: 18px; }
+      section { padding: 14px; }
+      .row { gap: 8px; font-size: 12px; }
+    }
+  </style>
 </head>
-<body style="background-color: #F8FAFC; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px;">
-  <div class="card" style="max-width: 580px; width: 100%; border-top: 5px solid #EF4444; box-shadow: var(--shadow-lg); padding: 2rem;">
-    <div style="text-align: center; margin-bottom: 1.5rem;">
-      <div style="font-size: 3.5rem; line-height: 1; margin-bottom: 12px;">📶</div>
-      <span class="badge badge-expired" style="font-size: 0.85rem; padding: 4px 12px;">Security Restriction</span>
-      <h2 style="color: var(--primary); font-size: 1.6rem; font-weight: 800; margin-top: 10px;">
-        Classroom Wi-Fi Required
-      </h2>
-      <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 6px;">
-        This attendance portal is strictly locked to the classroom Wi-Fi network to prevent remote proxy attendance.
-      </p>
-    </div>
-
-    <div style="background: #F1F5F9; border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
-      <h4 style="color: var(--primary); font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; font-weight: 700;">
-        Required Wi-Fi Connection Details:
-      </h4>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Wi-Fi Name (SSID):</span>
-        <strong style="color: var(--primary); font-family: monospace;">{{ info.wifi_ssid }}</strong>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Wi-Fi Password:</span>
-        <strong style="color: #047857; font-family: monospace;">{{ info.wifi_password if info.wifi_password else 'Open Network (No Password)' }}</strong>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Allowed IP Range:</span>
-        <span style="font-family: monospace; font-size: 0.88rem; color: var(--text-main);">{{ info.effective_subnet }}</span>
-      </div>
-      {% if info.gateway %}
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border-color); font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Gateway:</span>
-        <span style="font-family: monospace; font-size: 0.88rem; color: var(--text-main);">{{ info.gateway }}</span>
-      </div>
+<body>
+  <main>
+    <header>
+      <div class="icon" aria-hidden="true">⌁</div>
+      {% if allowed %}
+      <div class="eyebrow">Access verified</div>
+      <h1>Classroom network detected</h1>
+      <p>Your IP is within the configured classroom range.</p>
+      {% else %}
+      <div class="eyebrow">Classroom access restriction</div>
+      <h1>Classroom Wi-Fi required</h1>
+      <p>Connect to the authorized classroom network, then retry. Access is checked by IP address, not Wi-Fi name.</p>
       {% endif %}
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem;">
-        <span style="color: var(--text-muted);">Your Detected IP:</span>
-        <span style="color: #DC2626; font-family: monospace; font-weight: 700;">{{ client_ip }} (Unauthorized)</span>
-      </div>
-    </div>
+    </header>
 
-    <div style="text-align: center;">
-      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-        Connect your device to the classroom Wi-Fi shown above, then click Retry.
-      </p>
-      <button onclick="window.location.reload();" class="btn btn-primary" style="width: 100%;">
-        🔄 Retry Connection
-      </button>
-    </div>
-  </div>
+    <section aria-label="Network details">
+      <h2>Connection details</h2>
+      <dl>
+        <div class="row">
+          <dt>Wi-Fi name</dt>
+          <dd>{{ info.wifi_ssid }}</dd>
+        </div>
+        <div class="row">
+          <dt>Allowed IP range</dt>
+          <dd>{{ info.configured_network or info.effective_subnet }}</dd>
+        </div>
+        <div class="row">
+          <dt>Detected client IP</dt>
+          <dd class="{{ 'allowed' if allowed else 'denied' }}">{{ client_ip or 'Unavailable' }}</dd>
+        </div>
+        {% if forwarded_for %}
+        <div class="row">
+          <dt>Forwarded IP chain</dt>
+          <dd>{{ forwarded_for }}</dd>
+        </div>
+        {% endif %}
+      </dl>
+    </section>
+
+    {% if not allowed %}
+    <p class="hint">If you are already on campus Wi-Fi and this IP looks wrong, share the detected IP and forwarded IP chain with your administrator.</p>
+    {% endif %}
+    <button type="button" onclick="window.location.reload()">
+      {% if allowed %}Continue / refresh{% else %}Retry connection check{% endif %}
+    </button>
+  </main>
 </body>
 </html>
-
