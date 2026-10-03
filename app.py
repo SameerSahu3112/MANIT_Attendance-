@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory
 import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from db import get_connection, init_db, parse_datetime
@@ -18,6 +19,7 @@ import wifi_manager
 
 app = Flask(__name__)
 app.config.from_object(Config)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config["TRUSTED_PROXY_HOPS"])
 
 from flask import request
 

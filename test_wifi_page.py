@@ -45,6 +45,18 @@ class WifiBlockedPageTests(unittest.TestCase):
         finally:
             diagnostics.close()
 
+    def test_debug_wifi_uses_client_ip_forwarded_by_render_proxy(self):
+        response = app.test_client().get(
+            "/debug-wifi",
+            headers={"X-Forwarded-For": "203.0.113.99, 198.51.100.42"},
+            environ_overrides={"REMOTE_ADDR": "10.0.0.8"},
+        )
+        try:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["detected_ip"], "198.51.100.42")
+        finally:
+            response.close()
+
 
 if __name__ == "__main__":
     unittest.main()

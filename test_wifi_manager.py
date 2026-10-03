@@ -26,13 +26,13 @@ class WifiManagerTests(unittest.TestCase):
 
     def test_configured_subnet_is_the_only_allowlist(self):
         self.write_config(
-            allowed_ip_or_subnet="202.89.79.0/24",
+            allowed_ip_or_subnet="192.168.10.0/24",
             enforce_wifi_restriction=True,
-            ip_range={"start": "202.89.79.0", "end": "202.89.79.254"},
+            ip_range={"start": "10.0.0.1", "end": "10.0.0.254"},
         )
 
-        self.assertTrue(wifi_manager.is_client_allowed("202.89.79.1")[0])
-        self.assertFalse(wifi_manager.is_client_allowed("202.89.79.24")[0])
+        self.assertTrue(wifi_manager.is_client_allowed("192.168.10.24")[0])
+        self.assertFalse(wifi_manager.is_client_allowed("10.0.0.24")[0])
 
     def test_bare_ip_allows_only_that_exact_address(self):
         self.write_config(
