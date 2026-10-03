@@ -6,12 +6,12 @@ import csv
 import re
 import secrets
 import os
+import ipaddress
 from datetime import datetime, timedelta
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory
 import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
 from db import get_connection, init_db, parse_datetime
@@ -19,7 +19,6 @@ import wifi_manager
 
 app = Flask(__name__)
 app.config.from_object(Config)
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config["TRUSTED_PROXY_HOPS"])
 
 from flask import request
 
@@ -48,7 +47,16 @@ except Exception as _init_err:
 
 
 def get_real_client_ip():
-    """Return the socket peer IP; client-supplied forwarding headers are not trusted."""
+    """Get Render's client address, skipping private proxy hops in X-Forwarded-For."""
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    for value in reversed(forwarded_for.split(",")):
+        try:
+            address = ipaddress.ip_address(value.strip())
+        except ValueError:
+            continue
+        if address.is_global:
+            return str(address)
+
     return request.remote_addr
 
 
@@ -223,6 +231,7 @@ def debug_wifi():
             "allowed_ip_or_subnet": config.get("allowed_ip_or_subnet", ""),
         },
         "detected_ip": client_ip,
+        "forwarded_for": request.headers.get("X-Forwarded-For", ""),
         "allowed": allowed,
         "reason": reason,
         "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None,

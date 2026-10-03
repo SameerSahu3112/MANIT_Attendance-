@@ -45,15 +45,31 @@ class WifiBlockedPageTests(unittest.TestCase):
         finally:
             diagnostics.close()
 
-    def test_debug_wifi_uses_client_ip_forwarded_by_render_proxy(self):
+    def test_client_ip_ignores_changing_private_render_proxy_hops(self):
+        for private_proxy in ("10.0.0.8", "10.0.0.12", "10.1.3.5"):
+            with self.subTest(private_proxy=private_proxy):
+                response = app.test_client().get(
+                    "/debug-wifi",
+                    headers={
+                        "X-Forwarded-For": f"202.89.79.43, 10.0.0.8, {private_proxy}"
+                    },
+                    environ_overrides={"REMOTE_ADDR": private_proxy},
+                )
+                try:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.get_json()["detected_ip"], "202.89.79.43")
+                finally:
+                    response.close()
+
+    def test_client_ip_uses_rightmost_public_forwarded_address(self):
         response = app.test_client().get(
             "/debug-wifi",
-            headers={"X-Forwarded-For": "203.0.113.99, 198.51.100.42"},
+            headers={"X-Forwarded-For": "8.8.8.8, 202.89.79.43, 10.0.0.12"},
             environ_overrides={"REMOTE_ADDR": "10.0.0.8"},
         )
         try:
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.get_json()["detected_ip"], "198.51.100.42")
+            self.assertEqual(response.get_json()["detected_ip"], "202.89.79.43")
         finally:
             response.close()
 

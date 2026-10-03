@@ -10,6 +10,7 @@ export function WifiBlockedPage() {
   const [checking, setChecking] = useState(false);
   const [networkInfo, setNetworkInfo] = useState<{
     detected_ip?: string;
+    forwarded_for?: string;
     allowed?: boolean;
     reason?: string;
     wifi_ssid?: string;
@@ -27,6 +28,7 @@ export function WifiBlockedPage() {
       const data = await api.get('/debug-wifi');
       setNetworkInfo({
         detected_ip: data.detected_ip,
+        forwarded_for: data.forwarded_for,
         allowed: data.allowed,
         reason: data.reason,
         wifi_ssid: data.config?.wifi_ssid || 'MANIT Campus Wi-Fi',
@@ -85,6 +87,14 @@ export function WifiBlockedPage() {
                 {networkInfo.detected_ip} {networkInfo.allowed ? '(Authorized)' : '(Outside Approved Range)'}
               </strong>
             </div>
+            {networkInfo.forwarded_for && (
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted">Proxy IP chain</span>
+                <strong className="max-w-full break-all text-right font-mono text-xs text-ink">
+                  {networkInfo.forwarded_for}
+                </strong>
+              </div>
+            )}
           </div>
         </div>
 

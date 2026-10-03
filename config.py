@@ -8,8 +8,6 @@ class Config:
     FLASK_HOST = os.environ.get('FLASK_HOST', '0.0.0.0')
     FLASK_PORT = int(os.environ.get('FLASK_PORT', 5001))
     DEBUG = os.environ.get('FLASK_DEBUG', 'false').lower() in ('1', 'true', 'yes', 'on')
-    TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', 1))
-
     # Wi-Fi / LAN Classroom restriction
     _wifi_cfg = load_wifi_config()
     NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', True)
