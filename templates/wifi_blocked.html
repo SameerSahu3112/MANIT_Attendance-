@@ -148,6 +148,18 @@
           <dt>Detected client IP</dt>
           <dd class="{{ 'allowed' if allowed else 'denied' }}">{{ client_ip or 'Unavailable' }}</dd>
         </div>
+        {% if cloudflare_ip %}
+        <div class="row">
+          <dt>Cloudflare client IP</dt>
+          <dd>{{ cloudflare_ip }}</dd>
+        </div>
+        {% endif %}
+        {% if reason %}
+        <div class="row">
+          <dt>Access check</dt>
+          <dd class="{{ 'allowed' if allowed else 'denied' }}">{{ reason }}</dd>
+        </div>
+        {% endif %}
         {% if forwarded_for %}
         <div class="row">
           <dt>Forwarded IP chain</dt>

@@ -47,9 +47,17 @@ except Exception as _init_err:
 
 
 def get_real_client_ip():
-    """Get Render's client address, skipping private proxy hops in X-Forwarded-For."""
+    """Return the visitor IP from Cloudflare or the leftmost public forwarded address."""
+    cloudflare_ip = request.headers.get("CF-Connecting-IP", "").strip()
+    try:
+        address = ipaddress.ip_address(cloudflare_ip)
+    except ValueError:
+        address = None
+    if address is not None and address.is_global:
+        return str(address)
+
     forwarded_for = request.headers.get("X-Forwarded-For", "")
-    for value in reversed(forwarded_for.split(",")):
+    for value in forwarded_for.split(","):
         try:
             address = ipaddress.ip_address(value.strip())
         except ValueError:
@@ -107,6 +115,8 @@ def restrict_to_classroom_network():
         info=info,
         client_ip=client_ip,
         forwarded_for=request.headers.get("X-Forwarded-For", ""),
+        cloudflare_ip=request.headers.get("CF-Connecting-IP", ""),
+        reason=reason,
     ), 403
 
 
@@ -237,6 +247,7 @@ def debug_wifi():
         },
         "detected_ip": client_ip,
         "forwarded_for": request.headers.get("X-Forwarded-For", ""),
+        "cloudflare_ip": request.headers.get("CF-Connecting-IP", ""),
         "allowed": allowed,
         "reason": reason,
         "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None,
@@ -825,6 +836,7 @@ def serve_wifi_blocked_page():
         info=info,
         client_ip=client_ip,
         forwarded_for=request.headers.get("X-Forwarded-For", ""),
+        cloudflare_ip=request.headers.get("CF-Connecting-IP", ""),
         allowed=allowed,
         reason=reason,
     ), 200 if allowed else 403

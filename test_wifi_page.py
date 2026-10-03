@@ -13,6 +13,7 @@ class WifiBlockedPageTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn(b"Classroom Wi-Fi required", response.data)
         self.assertIn(b"202.89.79.0-202.89.79.254", response.data)
+        self.assertIn(b"outside range", response.data)
         self.assertNotIn(b"/assets/index-", response.data)
         response.close()
 
@@ -27,6 +28,7 @@ class WifiBlockedPageTests(unittest.TestCase):
             self.assertEqual(response.status_code, 403)
             self.assertIn(b"202.89.79.43", response.data)
             self.assertIn(b"10.0.0.12", response.data)
+            self.assertIn(b"outside range", response.data)
         finally:
             response.close()
 
@@ -56,35 +58,51 @@ class WifiBlockedPageTests(unittest.TestCase):
         finally:
             response.close()
 
-    def test_client_ip_ignores_changing_private_render_proxy_hops(self):
-        for private_proxy in ("10.0.0.8", "10.0.0.12", "10.1.3.5"):
-            with self.subTest(private_proxy=private_proxy):
-                response = app.test_client().get(
-                    "/debug-wifi",
-                    headers={
-                        "X-Forwarded-For": f"202.89.79.43, 10.0.0.8, {private_proxy}"
-                    },
-                    environ_overrides={"REMOTE_ADDR": private_proxy},
-                )
-                try:
-                    self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.get_json()["detected_ip"], "202.89.79.43")
-                    self.assertEqual(
-                        response.get_json()["forwarded_for"],
-                        f"202.89.79.43, 10.0.0.8, {private_proxy}",
-                    )
-                finally:
-                    response.close()
-
-    def test_client_ip_uses_rightmost_public_forwarded_address(self):
+    def test_client_ip_uses_leftmost_public_ip_before_cloudflare_and_render_hops(self):
         response = app.test_client().get(
             "/debug-wifi",
-            headers={"X-Forwarded-For": "8.8.8.8, 202.89.79.43, 10.0.0.12"},
+            headers={
+                "X-Forwarded-For": "202.89.79.43, 172.68.174.129, 10.29.222.90"
+            },
+            environ_overrides={"REMOTE_ADDR": "10.29.222.90"},
+        )
+        try:
+            data = response.get_json()
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(data["detected_ip"], "202.89.79.43")
+            self.assertEqual(data["forwarded_for"], "202.89.79.43, 172.68.174.129, 10.29.222.90")
+        finally:
+            response.close()
+
+    def test_client_ip_prefers_cloudflare_client_ip_header(self):
+        response = app.test_client().get(
+            "/debug-wifi",
+            headers={
+                "CF-Connecting-IP": "202.89.79.43",
+                "X-Forwarded-For": "8.8.8.8, 172.68.174.129, 10.0.0.12",
+            },
             environ_overrides={"REMOTE_ADDR": "10.0.0.8"},
         )
         try:
+            data = response.get_json()
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.get_json()["detected_ip"], "202.89.79.43")
+            self.assertEqual(data["detected_ip"], "202.89.79.43")
+            self.assertEqual(data["cloudflare_ip"], "202.89.79.43")
+        finally:
+            response.close()
+
+    def test_known_in_range_visitor_is_allowed_by_gate(self):
+        response = app.test_client().get(
+            "/",
+            headers={
+                "CF-Connecting-IP": "202.89.79.43",
+                "X-Forwarded-For": "202.89.79.43, 172.68.174.129, 10.29.222.90",
+            },
+            environ_overrides={"REMOTE_ADDR": "10.29.222.90"},
+        )
+        try:
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(b"Classroom Wi-Fi required", response.data)
         finally:
             response.close()
 
