@@ -1,5 +1,9 @@
 import os
+from dotenv import load_dotenv
 from wifi_manager import load_wifi_config
+
+# Load environment variables from .env file
+load_dotenv()
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY', 'manit_dynamic_qr_secret_2026')
