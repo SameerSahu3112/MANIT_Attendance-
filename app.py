@@ -196,7 +196,10 @@ def password_matches(stored_password, supplied_password):
 @app.after_request
 def after_request(response):
     """Enable CORS for React frontend."""
-    response.headers.add('Access-Control-Allow-Origin', 'http://localhost:5173')
+    origin = request.headers.get('Origin')
+    allowed_origins = ['http://localhost:5173', 'http://localhost:5001', 'http://127.0.0.1:5001', 'http://192.168.0.109:5001']
+    if origin in allowed_origins:
+        response.headers.add('Access-Control-Allow-Origin', origin)
     response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     response.headers.add('Access-Control-Allow-Credentials', 'true')

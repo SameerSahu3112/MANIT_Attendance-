@@ -2,7 +2,7 @@
   "wifi_ssid": "MANIT",
   "wifi_password": "",
   "allowed_ip_or_subnet": "202.89.79.0-202.89.79.254",
-  "enforce_wifi_restriction": true,
+  "enforce_wifi_restriction": false,
   "use_dhcp": true,
   "gateway": "202.89.79.1",
   "dns": [
