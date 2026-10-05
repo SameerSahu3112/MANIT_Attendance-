@@ -12,26 +12,26 @@ class Config:
     FLASK_HOST = os.environ.get('FLASK_HOST', '0.0.0.0')
     FLASK_PORT = int(os.environ.get('FLASK_PORT', 5001))
     DEBUG = os.environ.get('FLASK_DEBUG', 'false').lower() in ('1', 'true', 'yes', 'on')
-    # Wi-Fi / LAN Classroom restriction
+
+    # Wi-Fi / LAN Classroom restriction (disabled in production)
     _wifi_cfg = load_wifi_config()
-    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', True)
+    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', False)
     ALLOWED_NETWORK = _wifi_cfg.get('allowed_ip_or_subnet', '')
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 
-    # Database backend: auto preserves the local MySQL/SQLite fallback,
-    # mysql fails rather than silently writing to a separate SQLite database.
-    DB_BACKEND = os.environ.get('DB_BACKEND', 'auto').strip().lower()
+    # Database backend: mysql only
+    DB_BACKEND = os.environ.get('DB_BACKEND', 'mysql').strip().lower()
 
     # MySQL Database Configuration
-    DB_HOST = os.environ.get('DB_HOST', 'localhost')
-    DB_USER = os.environ.get('DB_USER', 'root')
-    DB_PASSWORD = os.environ.get('DB_PASSWORD', 'hda77063')
-    DB_NAME = os.environ.get('DB_NAME', 'attendance_db')
-    DB_PORT = int(os.environ.get('DB_PORT', 3306))
+    # Support Railway MySQL environment variables
+    DB_HOST = os.environ.get('MYSQLHOST') or os.environ.get('DB_HOST', 'localhost')
+    DB_USER = os.environ.get('MYSQLUSER') or os.environ.get('DB_USER', 'root')
+    DB_PASSWORD = os.environ.get('MYSQLPASSWORD') or os.environ.get('DB_PASSWORD', 'hda77063')
+    DB_NAME = os.environ.get('MYSQLDATABASE') or os.environ.get('MYSQLDATABASE') or os.environ.get('DB_NAME', 'attendance_db')
+    DB_PORT = int(os.environ.get('MYSQLPORT') or os.environ.get('DB_PORT', 3306))
 
-    # SQLite path must point to persistent storage when deployed on an
-    # environment with an ephemeral filesystem.
+    # SQLite path (deprecated, kept for backward compatibility)
     SQLITE_PATH = os.environ.get('SQLITE_PATH', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'attendance.db'))
 
     # Dynamic QR Attendance Settings
