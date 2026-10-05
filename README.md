@@ -46,9 +46,12 @@ A full-stack, anti-proxy classroom attendance platform developed for **Maulana A
     * **Allowed IP or Subnet**: e.g. `192.168.1.0/24` or your machine's Wi-Fi IP.
   * Any student or device attempting access outside the authorized Wi-Fi network is blocked and shown a clean screen displaying the required Wi-Fi network details.
 
-### 5. Resilient Database Architecture (MySQL + SQLite Fallback)
-* The system automatically connects to MySQL if running.
-* If MySQL is offline or unconfigured, it **seamlessly falls back to local SQLite (`attendance.db`)** with zero manual configuration required.
+### 5. Database Configuration (MySQL or SQLite)
+* `DB_BACKEND=auto` (default) attempts MySQL and falls back to local SQLite (`attendance.db`) for local development.
+* Set `DB_BACKEND=mysql` in production when using MySQL. A connection or initialization failure is reported instead of silently redirecting writes into a separate SQLite database.
+* Set `DB_BACKEND=sqlite` to explicitly use SQLite. On hosts with ephemeral filesystems, set `SQLITE_PATH` to a file on the host's persistent disk or the database will be reset when the app is redeployed/restarted.
+* Wi-Fi settings are stored in `wifi_config.json`, not in the SQL database. Set `WIFI_CONFIG_PATH` to a file on the same persistent disk if those settings must survive redeploys.
+* Account passwords are stored as salted one-way hashes, not readable plaintext. The supplied password is verified as entered, but its original text cannot be recovered from the database.
 * All assets (`Chart.js` and `html5-qrcode`) are bundled locally for 100% offline classroom Wi-Fi operation.
 
 ---

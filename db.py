@@ -1,4 +1,5 @@
 import sqlite3
+import os
 from datetime import datetime
 from werkzeug.security import generate_password_hash
 from config import Config
@@ -12,6 +13,15 @@ except ImportError:
     MySQLError = Exception
 
 _USE_SQLITE = None  # Cached indicator: False for MySQL, True for SQLite
+
+
+def _connect_sqlite():
+    """Connect to the configured SQLite file, creating its parent directory."""
+    directory = os.path.dirname(os.path.abspath(Config.SQLITE_PATH))
+    os.makedirs(directory, exist_ok=True)
+    conn = sqlite3.connect(Config.SQLITE_PATH)
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return SQLiteConnWrapper(conn)
 
 class SQLiteCursorWrapper:
     """Wraps sqlite3.Cursor to provide MySQL-connector-like interface."""
@@ -101,11 +111,22 @@ def get_connection(include_database=True):
     """
     global _USE_SQLITE
 
-    # If already determined SQLite or MySQL not available, use SQLite
-    if _USE_SQLITE is True or not MYSQL_AVAILABLE:
-        conn = sqlite3.connect(Config.SQLITE_PATH)
-        conn.execute("PRAGMA foreign_keys = ON;")
-        return SQLiteConnWrapper(conn)
+    backend = Config.DB_BACKEND
+    if backend not in ("auto", "mysql", "sqlite"):
+        raise RuntimeError(
+            f"Invalid DB_BACKEND {backend!r}; choose 'auto', 'mysql', or 'sqlite'."
+        )
+
+    if backend == "sqlite" or _USE_SQLITE is True:
+        return _connect_sqlite()
+
+    if not MYSQL_AVAILABLE:
+        if backend == "mysql":
+            raise RuntimeError(
+                "DB_BACKEND=mysql requires mysql-connector-python, but it is not installed."
+            )
+        print("[DATABASE WARNING] MySQL connector unavailable; using SQLite.")
+        return _connect_sqlite()
 
     # Try MySQL if not yet ruled out
     try:
@@ -123,11 +144,12 @@ def get_connection(include_database=True):
         _USE_SQLITE = False
         return conn
     except Exception:
-        # Fall back to SQLite
+        if backend == "mysql":
+            raise
+        # Local auto mode keeps the existing fallback behavior.
         _USE_SQLITE = True
-        conn = sqlite3.connect(Config.SQLITE_PATH)
-        conn.execute("PRAGMA foreign_keys = ON;")
-        return SQLiteConnWrapper(conn)
+        print(f"[DATABASE WARNING] MySQL connection failed; using SQLite at {Config.SQLITE_PATH}.")
+        return _connect_sqlite()
 
 
 def parse_datetime(val):
@@ -153,25 +175,42 @@ def init_db():
     global _USE_SQLITE
     print("[INFO] Initializing Attendance Database...")
 
-    # Determine backend
+    backend = Config.DB_BACKEND
+    if backend not in ("auto", "mysql", "sqlite"):
+        print(f"[DATABASE ERROR] Invalid DB_BACKEND {backend!r}; choose 'auto', 'mysql', or 'sqlite'.")
+        return False
+
+    if backend == "sqlite":
+        _USE_SQLITE = True
+        print(f"[DATABASE] Using configured SQLite database: {Config.SQLITE_PATH}")
+        return _init_sqlite()
+
+    if backend == "mysql":
+        if not MYSQL_AVAILABLE:
+            print("[DATABASE ERROR] DB_BACKEND=mysql requires mysql-connector-python, but it is not installed.")
+            return False
+        _USE_SQLITE = False
+        print(f"[DATABASE] Using configured MySQL database: {Config.DB_HOST}:{Config.DB_PORT}/{Config.DB_NAME}")
+        return _init_mysql()
+
+    # In auto mode, preserve the local fallback behavior.
     if check_mysql_accessible():
         _USE_SQLITE = False
-        print("[DATABASE] Connecting to MySQL server at localhost:3306...")
+        print(f"[DATABASE] Connecting to MySQL server at {Config.DB_HOST}:{Config.DB_PORT}...")
         success = _init_mysql()
         if success:
             return True
         print("[DATABASE] MySQL setup encountered an error, falling back to SQLite...")
 
     _USE_SQLITE = True
-    print(f"[DATABASE] Using SQLite database: {Config.SQLITE_PATH}")
+    print(f"[DATABASE WARNING] Using SQLite fallback at {Config.SQLITE_PATH}.")
     return _init_sqlite()
 
 
 def _init_sqlite():
     """Initializes SQLite database and tables."""
     try:
-        conn = sqlite3.connect(Config.SQLITE_PATH)
-        conn.execute("PRAGMA foreign_keys = ON;")
+        conn = _connect_sqlite()
         cursor = conn.cursor()
 
         cursor.executescript("""

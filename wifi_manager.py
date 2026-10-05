@@ -3,7 +3,10 @@ import json
 import socket
 import ipaddress
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wifi_config.json")
+CONFIG_FILE = os.environ.get(
+    "WIFI_CONFIG_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "wifi_config.json"),
+)
 
 def get_default_config():
     return {

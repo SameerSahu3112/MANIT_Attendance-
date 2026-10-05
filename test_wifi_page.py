@@ -1,7 +1,10 @@
 import unittest
+import os
+import tempfile
 from unittest.mock import patch
 
 from app import app
+import wifi_manager
 
 
 class WifiBlockedPageTests(unittest.TestCase):
@@ -16,6 +19,27 @@ class WifiBlockedPageTests(unittest.TestCase):
         self.assertIn(b"outside range", response.data)
         self.assertNotIn(b"/assets/index-", response.data)
         response.close()
+
+    def test_wifi_password_is_saved_without_trimming(self):
+        client = app.test_client()
+        exact_password = "  LabPassword@123  "
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+        config_path = os.path.join(temp_dir, "wifi_config.json")
+        with patch.object(wifi_manager, "CONFIG_FILE", config_path):
+            with client.session_transaction() as session:
+                session["role"] = "professor"
+
+            with patch("app.wifi_manager.is_client_allowed", return_value=(True, "test")):
+                response = client.post(
+                    "/api/wifi-config",
+                    json={"wifi_password": exact_password},
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["config"]["wifi_password"], exact_password)
+            self.assertEqual(wifi_manager.load_wifi_config()["wifi_password"], exact_password)
+            response.close()
 
     def test_denied_page_displays_public_ip_from_render_forwarded_chain(self):
         with patch("app.wifi_manager.is_client_allowed", return_value=(False, "outside range")):

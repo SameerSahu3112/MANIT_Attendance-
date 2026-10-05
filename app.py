@@ -1712,7 +1712,7 @@ def api_wifi_config():
     if "wifi_ssid" in data:
         current["wifi_ssid"] = str(data["wifi_ssid"]).strip()
     if "wifi_password" in data:
-        current["wifi_password"] = str(data["wifi_password"]).strip()
+        current["wifi_password"] = str(data["wifi_password"])
     if "allowed_ip_or_subnet" in data:
         try:
             current["allowed_ip_or_subnet"] = wifi_manager.normalize_allowed_network(
