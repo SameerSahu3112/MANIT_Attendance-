@@ -4,3 +4,4 @@ mysql-connector-python>=8.0
 qrcode[pil]>=7.4
 Pillow>=9.0
 gunicorn
+python-dotenv
