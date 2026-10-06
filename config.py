@@ -13,9 +13,9 @@ class Config:
     FLASK_PORT = int(os.environ.get('FLASK_PORT', 5001))
     DEBUG = os.environ.get('FLASK_DEBUG', 'false').lower() in ('1', 'true', 'yes', 'on')
 
-    # Wi-Fi / LAN Classroom restriction (disabled in production)
+    # Wi-Fi / LAN Classroom restriction
     _wifi_cfg = load_wifi_config()
-    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', False)
+    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', True)
     ALLOWED_NETWORK = _wifi_cfg.get('allowed_ip_or_subnet', '')
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
