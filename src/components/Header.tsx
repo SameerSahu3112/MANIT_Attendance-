@@ -21,7 +21,7 @@ export function Header({ dark, setDark }: HeaderProps) {
     { label: 'Professor', path: user?.role === 'professor' ? '/professor' : '/professor/login', icon: 'book' },
     { label: 'Student', path: user?.role === 'student' ? '/student' : '/student/login', icon: 'user' },
     { label: 'History & reports', path: '/history', icon: 'history' },
-  ];
+  ].filter((link) => link.path !== '/history' || user?.role === 'professor');
 
   const handleLogout = async () => {
     await logout();

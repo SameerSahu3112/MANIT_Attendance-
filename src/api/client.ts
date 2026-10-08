@@ -15,6 +15,18 @@ export class ApiError extends Error {
   }
 }
 
+function getBrowserId(): string {
+  const key = 'manit_browser_id';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
 async function request<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const config: RequestInit = {
     ...options,
@@ -22,6 +34,7 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      'X-Browser-ID': getBrowserId(),
       ...options.headers,
     },
   };
@@ -38,7 +51,9 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
 
   if (!response.ok) {
     const errorMsg = (typeof data === 'object' && data?.message) || response.statusText || 'Request failed';
-    throw new ApiError(errorMsg, response.status, data);
+    const error = new ApiError(errorMsg, response.status, data);
+    (error as ApiError & { code?: string }).code = data?.code;
+    throw error;
   }
 
   return data as T;

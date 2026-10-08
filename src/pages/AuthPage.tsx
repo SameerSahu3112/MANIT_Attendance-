@@ -56,6 +56,8 @@ export function AuthPage() {
           const res = await loginStudent(identifier, password);
           if (res.success) {
             navigate('/student');
+          } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
+            navigate('/browser-restricted', { state: { message: res.message } });
           } else {
             setError(res.message || 'Login failed. Please check your credentials.');
           }
@@ -84,6 +86,8 @@ export function AuthPage() {
           const res = await loginProfessor(email, password);
           if (res.success) {
             navigate('/professor');
+          } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
+            navigate('/browser-restricted', { state: { message: res.message } });
           } else {
             setError(res.message || 'Faculty login failed. Check email and password.');
           }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Title, Eyebrow } from '@/components/ui/Typography';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { api } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
 
 interface SessionRecord {
   session_id: number;
@@ -17,12 +18,20 @@ interface SessionRecord {
 }
 
 export function HistoryPage() {
+  const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalSessions, setTotalSessions] = useState(0);
   const [totalStudents, setTotalStudents] = useState(0);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (user?.role !== 'professor') {
+      navigate(user?.role === 'student' ? '/student' : '/professor/login', { replace: true });
+      return;
+    }
+
     const fetchHistory = async () => {
       try {
         setLoading(true);
@@ -40,7 +49,9 @@ export function HistoryPage() {
     };
 
     fetchHistory();
-  }, []);
+  }, [authLoading, user?.user_id, user?.role, navigate]);
+
+  if (authLoading || user?.role !== 'professor') return null;
 
   const avgAttendance =
     sessions.length > 0

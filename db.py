@@ -152,6 +152,14 @@ def _init_mysql():
                 FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             """
+            ,"""
+            CREATE TABLE IF NOT EXISTS browser_login_locks (
+                user_id INT PRIMARY KEY,
+                browser_id VARCHAR(64) NOT NULL,
+                signed_in_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            """
         ]
         for query in tables:
             cursor.execute(query)

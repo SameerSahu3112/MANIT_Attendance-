@@ -14,7 +14,7 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
   registerStudent: (data: {
     name: string;
     scholar_number: string;
@@ -23,7 +23,7 @@ interface AuthContextType {
     password: string;
     confirm_password?: string;
   }) => Promise<{ success: boolean; message?: string }>;
-  loginProfessor: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  loginProfessor: (email: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
   registerProfessor: (data: {
     name: string;
     email: string;
@@ -60,6 +60,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    const heartbeat = window.setInterval(() => {
+      api.post('/api/auth/browser-heartbeat').catch(() => undefined);
+    }, 30_000);
+    return () => window.clearInterval(heartbeat);
+  }, [user?.user_id]);
+
   const loginStudent = async (identifier: string, password: string) => {
     try {
       const res = await api.post('/api/auth/student/login', { identifier, password });
@@ -69,7 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, message: res.message || 'Login failed' };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Login failed' };
+      return { success: false, message: err.message || 'Login failed', code: err.code };
     }
   };
 
@@ -91,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, message: res.message || 'Login failed' };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Login failed' };
+      return { success: false, message: err.message || 'Login failed', code: err.code };
     }
   };
 

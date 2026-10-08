@@ -120,6 +120,29 @@ def restrict_to_classroom_network():
     ), 403
 
 
+@app.before_request
+def enforce_single_browser_session():
+    """Reject API requests from an older browser after a lock is taken over."""
+    if not request.path.startswith("/api/") or not session.get("user_id"):
+        return None
+    if request.path in (
+        "/api/auth/student/login", "/api/auth/professor/login",
+        "/api/auth/student/register", "/api/auth/professor/register",
+        "/api/auth/logout",
+    ):
+        return None
+    db = get_connection()
+    cursor = db.cursor()
+    cursor.execute("SELECT browser_id FROM browser_login_locks WHERE user_id = %s", (session["user_id"],))
+    row = cursor.fetchone()
+    cursor.close()
+    db.close()
+    if not row or row[0] != session.get("browser_id"):
+        session.clear()
+        return jsonify({"success": False, "code": "BROWSER_SESSION_REPLACED", "message": "This browser session is no longer active. Please sign in again."}), 409
+    return None
+
+
 # -------------------------------------------------------------
 # Helper Functions
 # -------------------------------------------------------------
@@ -190,6 +213,40 @@ def password_matches(stored_password, supplied_password):
     return secrets.compare_digest(str(stored_password), str(supplied_password))
 
 
+def claim_browser_login(user_id, browser_id):
+    """Allow one browser profile per account until that profile logs out."""
+    if not browser_id or len(browser_id) > 64:
+        return False
+    db = get_connection()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT browser_id, signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE) AS expired FROM browser_login_locks WHERE user_id = %s FOR UPDATE", (user_id,))
+        lock = cursor.fetchone()
+        if lock and lock["browser_id"] != browser_id and not lock["expired"]:
+            db.rollback()
+            return False
+        cursor.execute("""
+            INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
+            ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
+        """, (user_id, browser_id))
+        db.commit()
+        return True
+    finally:
+        cursor.close()
+        db.close()
+
+
+def release_browser_login(user_id, browser_id):
+    if not user_id or not browser_id:
+        return
+    db = get_connection()
+    cursor = db.cursor()
+    cursor.execute("DELETE FROM browser_login_locks WHERE user_id = %s AND browser_id = %s", (user_id, browser_id))
+    db.commit()
+    cursor.close()
+    db.close()
+
+
 # -------------------------------------------------------------
 # CORS Configuration for React Frontend
 # -------------------------------------------------------------
@@ -200,7 +257,7 @@ def after_request(response):
     allowed_origins = ['http://localhost:5173', 'http://localhost:5001', 'http://127.0.0.1:5001', 'http://192.168.0.109:5001']
     if origin in allowed_origins:
         response.headers.add('Access-Control-Allow-Origin', origin)
-    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
+    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Browser-ID')
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     response.headers.add('Access-Control-Allow-Credentials', 'true')
     return response
@@ -807,6 +864,8 @@ def history():
     """Master archive of past lecture sessions and logs."""
     if should_serve_react():
         return send_from_directory(DIST_DIR, "index.html")
+    if session.get("role") != "professor" or not session.get("user_id"):
+        return redirect(url_for("professor_login"))
 
     db = get_connection()
     cursor = db.cursor(dictionary=True)
@@ -845,6 +904,13 @@ def serve_wifi_blocked_page():
     ), 200 if allowed else 403
 
 
+@app.route("/browser-restricted")
+def serve_browser_restricted_page():
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+    return render_template("browser_restricted.html")
+
+
 # -------------------------------------------------------------
 # REST Backend APIs
 # -------------------------------------------------------------
@@ -854,6 +920,11 @@ def api_auth_me():
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"authenticated": False, "user": None})
+
+    browser_id = request.headers.get("X-Browser-ID", "")
+    if session.get("browser_id") and session["browser_id"] != browser_id:
+        session.clear()
+        return jsonify({"authenticated": False, "user": None, "browser_restricted": True}), 409
 
     db = get_connection()
     cursor = db.cursor(dictionary=True)
@@ -872,8 +943,26 @@ def api_auth_me():
 @app.route("/api/auth/logout", methods=["POST", "GET"])
 def api_auth_logout():
     """Clear session and log out."""
+    release_browser_login(session.get("user_id"), session.get("browser_id"))
     session.clear()
     return jsonify({"success": True, "message": "Logged out successfully"})
+
+
+@app.route("/api/auth/browser-heartbeat", methods=["POST"])
+def api_browser_heartbeat():
+    """Keep the browser lock alive while its authenticated app is open."""
+    user_id = session.get("user_id")
+    browser_id = session.get("browser_id")
+    if not user_id or not browser_id:
+        return jsonify({"success": False}), 401
+    db = get_connection()
+    cursor = db.cursor()
+    cursor.execute("UPDATE browser_login_locks SET signed_in_at = CURRENT_TIMESTAMP WHERE user_id = %s AND browser_id = %s", (user_id, browser_id))
+    db.commit()
+    updated = cursor.rowcount == 1
+    cursor.close()
+    db.close()
+    return jsonify({"success": updated}), (200 if updated else 409)
 
 
 @app.route("/api/auth/professor/login", methods=["POST"])
@@ -897,12 +986,16 @@ def api_professor_login():
     db.close()
 
     if user and password_matches(user.get("password"), password):
+        browser_id = request.headers.get("X-Browser-ID", "")
+        if not claim_browser_login(user["user_id"], browser_id):
+            return jsonify({"success": False, "code": "BROWSER_ALREADY_ACTIVE", "message": "This account is already signed in from another browser. Sign out there before continuing."}), 409
         session.clear()
         session["user_id"] = user["user_id"]
         session["name"] = user["name"]
         session["role"] = "professor"
         session["email"] = user["email"]
         session["department"] = user.get("department", "Computer Science & Engineering")
+        session["browser_id"] = browser_id
         return jsonify({
             "success": True,
             "message": "Login successful",
@@ -992,6 +1085,9 @@ def api_student_login():
     db.close()
 
     if user and password_matches(user.get("password"), password):
+        browser_id = request.headers.get("X-Browser-ID", "")
+        if not claim_browser_login(user["user_id"], browser_id):
+            return jsonify({"success": False, "code": "BROWSER_ALREADY_ACTIVE", "message": "This account is already signed in from another browser. Sign out there before continuing."}), 409
         session.clear()
         session["user_id"] = user["user_id"]
         session["name"] = user["name"]
@@ -1000,6 +1096,7 @@ def api_student_login():
         session["roll_number"] = user.get("roll_number")
         session["scholar_number"] = user.get("scholar_number")
         session["department"] = user.get("department", "Computer Science & Engineering")
+        session["browser_id"] = browser_id
         return jsonify({
             "success": True,
             "message": "Login successful",
@@ -1245,6 +1342,8 @@ def api_professor_dashboard():
 @app.route("/api/history", methods=["GET"])
 def api_history():
     """API endpoint for past session records."""
+    if session.get("role") != "professor" or not session.get("user_id"):
+        return jsonify({"success": False, "message": "Professor authentication required"}), 403
     db = get_connection()
     cursor = db.cursor(dictionary=True)
 
