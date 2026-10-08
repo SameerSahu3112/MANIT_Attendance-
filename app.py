@@ -911,6 +911,13 @@ def serve_browser_restricted_page():
     return render_template("browser_restricted.html")
 
 
+@app.route("/terms")
+def serve_terms_page():
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+    return render_template("terms.html")
+
+
 # -------------------------------------------------------------
 # REST Backend APIs
 # -------------------------------------------------------------

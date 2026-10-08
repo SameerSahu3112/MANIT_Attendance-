@@ -12,6 +12,7 @@ import { PasswordPage } from '@/pages/PasswordPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { WifiBlockedPage } from '@/pages/WifiBlockedPage';
 import { BrowserRestrictedPage } from '@/pages/BrowserRestrictedPage';
+import { TermsPage } from '@/pages/TermsPage';
 
 function AppLayout({ dark, setDark }: { dark: boolean; setDark: (val: boolean) => void }) {
   const location = useLocation();
@@ -37,6 +38,7 @@ function AppLayout({ dark, setDark }: { dark: boolean; setDark: (val: boolean) =
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/wifi-blocked" element={<WifiBlockedPage />} />
           <Route path="/browser-restricted" element={<BrowserRestrictedPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="*" element={<HomePage />} />
         </Routes>
       </div>
