@@ -61,10 +61,15 @@ def normalize_allowed_network(value):
         return ""
 
     try:
+        while "--" in value:
+            value = value.replace("--", "-")
+
         if "-" in value:
-            start_text, end_text = (part.strip() for part in value.split("-", 1))
-            start = ipaddress.ip_address(start_text)
-            end = ipaddress.ip_address(end_text)
+            parts = [part.strip() for part in value.split("-") if part.strip()]
+            if len(parts) != 2:
+                raise ValueError
+            start = ipaddress.ip_address(parts[0])
+            end = ipaddress.ip_address(parts[1])
             if start.version != end.version or start > end:
                 raise ValueError
             return f"{start}-{end}"
