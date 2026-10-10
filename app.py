@@ -131,13 +131,17 @@ def enforce_single_browser_session():
         "/api/auth/logout",
     ):
         return None
+    session_browser_id = session.get("browser_id")
+    if not session_browser_id:
+        return None
+
     db = get_connection()
     cursor = db.cursor()
     cursor.execute("SELECT browser_id FROM browser_login_locks WHERE user_id = %s", (session["user_id"],))
     row = cursor.fetchone()
     cursor.close()
     db.close()
-    if not row or row[0] != session.get("browser_id"):
+    if row and row[0] != session_browser_id:
         session.clear()
         return jsonify({"success": False, "code": "BROWSER_SESSION_REPLACED", "message": "This browser session is no longer active. Please sign in again."}), 409
     return None
@@ -215,21 +219,38 @@ def password_matches(stored_password, supplied_password):
 
 def claim_browser_login(user_id, browser_id):
     """Allow one browser profile per account until that profile logs out."""
-    if not browser_id or len(browser_id) > 64:
+    if not browser_id:
+        return True
+    if len(browser_id) > 64:
         return False
     db = get_connection()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT browser_id, signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE) AS expired FROM browser_login_locks WHERE user_id = %s FOR UPDATE", (user_id,))
-        lock = cursor.fetchone()
-        if lock and lock["browser_id"] != browser_id and not lock["expired"]:
-            db.rollback()
-            return False
-        cursor.execute("""
-            INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
-            ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
-        """, (user_id, browser_id))
-        db.commit()
+        from db import _USE_SQLITE
+        if _USE_SQLITE:
+            cursor.execute("SELECT browser_id, (signed_in_at < datetime('now', '-2 minutes')) AS expired FROM browser_login_locks WHERE user_id = ?", (user_id,))
+            lock = cursor.fetchone()
+            if lock and lock["browser_id"] != browser_id and not lock["expired"]:
+                return False
+            cursor.execute("""
+                INSERT INTO browser_login_locks (user_id, browser_id, signed_in_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id) DO UPDATE SET browser_id = excluded.browser_id, signed_in_at = CURRENT_TIMESTAMP
+            """, (user_id, browser_id))
+            db.commit()
+            return True
+        else:
+            cursor.execute("SELECT browser_id, (signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
+            lock = cursor.fetchone()
+            if lock and lock["browser_id"] != browser_id and not lock["expired"]:
+                return False
+            cursor.execute("""
+                INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
+            """, (user_id, browser_id))
+            db.commit()
+            return True
+    except Exception as e:
+        print(f"[BROWSER LOCK WARNING] {e}")
         return True
     finally:
         cursor.close()

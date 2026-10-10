@@ -20,8 +20,8 @@ class Config:
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 
-    # Database backend: mysql only
-    DB_BACKEND = os.environ.get('DB_BACKEND', 'mysql').strip().lower()
+    # Database backend: auto (tries MySQL, falls back to SQLite), mysql, or sqlite
+    DB_BACKEND = os.environ.get('DB_BACKEND', 'auto').strip().lower()
 
     # MySQL Database Configuration
     # Support Railway MySQL environment variables

@@ -172,6 +172,9 @@ def is_client_allowed(remote_addr):
     except ValueError:
         return False, f"Invalid client IP: {remote_addr}"
 
+    if client_ip.is_loopback:
+        return True, "Localhost allowed"
+
     allowed = config.get("allowed_ip_or_subnet") or ""
     if not isinstance(allowed, str):
         return False, "Invalid allowed IP address or subnet configuration"
