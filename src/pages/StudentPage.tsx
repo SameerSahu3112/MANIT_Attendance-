@@ -52,9 +52,63 @@ export function StudentPage() {
     }
   };
 
+  const lastReportedTimeRef = useRef<number>(0);
+
+  const reportPageChange = (eventType: string, details: string) => {
+    const now = Date.now();
+    if (now - lastReportedTimeRef.current < 2500) {
+      return;
+    }
+    lastReportedTimeRef.current = now;
+
+    const payload = JSON.stringify({
+      event_type: eventType,
+      details: details,
+    });
+
+    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: 'application/json' });
+      try {
+        if (navigator.sendBeacon('/api/student/report-page-change', blob)) {
+          return;
+        }
+      } catch {
+        // Fallback to fetch
+      }
+    }
+
+    api.post('/api/student/report-page-change', {
+      event_type: eventType,
+      details: details,
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     fetchStudentData();
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        reportPageChange('tab_switched', 'Student switched tab or minimized browser window');
+      }
+    };
+
+    const handleWindowBlur = () => {
+      reportPageChange('window_blurred', 'Student switched application or clicked away from browser');
+    };
+
+    const handleBeforeUnload = () => {
+      reportPageChange('navigated_away', 'Student closed tab or navigated away from portal');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     return () => {
+      reportPageChange('page_navigated', 'Student navigated away from attendance page');
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       stopScanner();
     };
   }, []);
@@ -328,6 +382,14 @@ export function StudentPage() {
                 {marking ? '...' : 'Mark'}
               </Button>
             </form>
+
+            {/* Integrity Notice */}
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              <div>
+                <span className="font-semibold text-amber-300">Integrity Check:</span> Switching tabs, minimizing the browser, or leaving this page while an attendance QR is running is logged and visible on the faculty monitor.
+              </div>
+            </div>
           </div>
         </div>
 

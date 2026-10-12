@@ -10,6 +10,7 @@ import { FacultyPage } from '@/pages/FacultyPage';
 import { StudentPage } from '@/pages/StudentPage';
 import { PasswordPage } from '@/pages/PasswordPage';
 import { HistoryPage } from '@/pages/HistoryPage';
+import { PageViolationsPage } from '@/pages/PageViolationsPage';
 import { WifiBlockedPage } from '@/pages/WifiBlockedPage';
 import { BrowserRestrictedPage } from '@/pages/BrowserRestrictedPage';
 import { TermsPage } from '@/pages/TermsPage';
@@ -29,6 +30,7 @@ function AppLayout({ dark, setDark }: { dark: boolean; setDark: (val: boolean) =
           <Route path="/student/register" element={<AuthPage />} />
           <Route path="/professor" element={<FacultyPage />} />
           <Route path="/teacher" element={<FacultyPage />} />
+          <Route path="/professor/page-violations" element={<PageViolationsPage />} />
           <Route path="/professor/login" element={<AuthPage />} />
           <Route path="/professor/register" element={<AuthPage />} />
           <Route path="/login" element={<AuthPage />} />

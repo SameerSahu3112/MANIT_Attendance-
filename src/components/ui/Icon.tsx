@@ -27,9 +27,16 @@ export type IconName =
   | 'camera'
   | 'trash'
   | 'plus'
+  | 'alert'
   | 'x';
 
 const paths: Record<IconName, ReactNode> = {
+  alert: (
+    <>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+      <path d="M12 9v4m0 4h.01" />
+    </>
+  ),
   arrow: <path d="m9 18 6-6-6-6M15 12H3" />,
   book: <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />,
   calendar: <path d="M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />,

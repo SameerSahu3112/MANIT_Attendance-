@@ -793,6 +793,13 @@ def professor_dashboard():
 def teacher_portfolio():
     return redirect(url_for("professor_dashboard"))
 
+@app.route("/professor/page-violations")
+def professor_page_violations():
+    if should_serve_react():
+        return send_from_directory(DIST_DIR, "index.html")
+    return redirect(url_for("professor_dashboard"))
+
+
 
 @app.route("/student")
 def student_portal():
@@ -1613,6 +1620,27 @@ def api_session_attendees(session_id):
     logged_rows = cursor.fetchall()
     present_dict = {row["student_id"]: row for row in logged_rows}
 
+    # 1b. Fetch student page change / tab switch violations for this session
+    cursor.execute("""
+        SELECT student_id, event_type, detected_at
+        FROM page_change_logs
+        WHERE session_id = %s
+        ORDER BY detected_at ASC
+    """, (session_id,))
+    violation_rows = cursor.fetchall()
+    violation_dict = {}
+    for vr in violation_rows:
+        sid = vr["student_id"]
+        if sid not in violation_dict:
+            violation_dict[sid] = {
+                "count": 0,
+                "events": [],
+                "last_detected_at": vr["detected_at"]
+            }
+        violation_dict[sid]["count"] += 1
+        violation_dict[sid]["events"].append(vr["event_type"])
+        violation_dict[sid]["last_detected_at"] = vr["detected_at"]
+
     # 2. Fetch all registered students in the system
     cursor.execute("""
         SELECT user_id, name, roll_number, scholar_number, email
@@ -1627,6 +1655,11 @@ def api_session_attendees(session_id):
 
     for s in all_students:
         uid = s["user_id"]
+        v_info = violation_dict.get(uid)
+        has_v = bool(v_info)
+        v_count = v_info["count"] if v_info else 0
+        last_v_at = str(v_info["last_detected_at"]) if v_info else None
+
         if uid in present_dict:
             present_count += 1
             log = present_dict[uid]
@@ -1640,7 +1673,10 @@ def api_session_attendees(session_id):
                 "email": s["email"],
                 "is_present": True,
                 "status": "Present",
-                "scanned_at_formatted": scanned_fmt
+                "scanned_at_formatted": scanned_fmt,
+                "has_violation": has_v,
+                "violation_count": v_count,
+                "last_violation_at": last_v_at
             })
         else:
             students_result.append({
@@ -1651,7 +1687,10 @@ def api_session_attendees(session_id):
                 "email": s["email"],
                 "is_present": False,
                 "status": "Absent",
-                "scanned_at_formatted": "— Not Checked In —"
+                "scanned_at_formatted": "— Not Checked In —",
+                "has_violation": has_v,
+                "violation_count": v_count,
+                "last_violation_at": last_v_at
             })
 
     # Sort so Present students appear at top, followed by Absent
@@ -1674,6 +1713,8 @@ def api_session_attendees(session_id):
         "present_count": present_count,
         "absent_count": absent_count,
         "attendance_percentage": attendance_pct,
+        "violations_count": len(violation_rows),
+        "flagged_students_count": len(violation_dict),
         "students": students_result
     })
 
@@ -1915,6 +1956,277 @@ def export_attendance(session_id):
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
+
+
+# -------------------------------------------------------------
+# Attendance Integrity & Page-Change Detection APIs
+# -------------------------------------------------------------
+@app.route("/api/student/report-page-change", methods=["POST"])
+def api_report_page_change():
+    """
+    Records student leaving / switching the attendance page WHILE an active QR session is running.
+    """
+    if session.get("role") != "student" or not session.get("user_id"):
+        return jsonify({"success": False, "message": "Student login required"}), 401
+
+    student_id = session.get("user_id")
+
+    # Handle JSON or beacon/form-data
+    data = {}
+    if request.is_json:
+        data = request.get_json(silent=True) or {}
+    else:
+        raw_data = request.get_data(as_text=True)
+        if raw_data:
+            try:
+                data = json.loads(raw_data)
+            except Exception:
+                data = request.form.to_dict() or {}
+
+    event_type = (data.get("event_type") or "tab_switched").strip()
+    details = (data.get("details") or "").strip()[:255]
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database unavailable."}), 503
+
+    cursor = db.cursor(dictionary=True)
+    try:
+        # Check if an active QR session is currently running
+        cursor.execute("""
+            SELECT session_id, subject_id, session_code, expires_at, status
+            FROM sessions
+            WHERE status = 'active'
+            ORDER BY session_id DESC
+            LIMIT 1
+        """)
+        active_sess = cursor.fetchone()
+
+        if not active_sess:
+            cursor.close()
+            db.close()
+            return jsonify({
+                "success": True,
+                "recorded": False,
+                "message": "No active QR session running."
+            })
+
+        expires_at = parse_datetime(active_sess["expires_at"])
+        if expires_at and expires_at <= datetime.now():
+            cursor.execute("UPDATE sessions SET status = 'expired' WHERE session_id = %s", (active_sess["session_id"],))
+            db.commit()
+            cursor.close()
+            db.close()
+            return jsonify({
+                "success": True,
+                "recorded": False,
+                "message": "QR session has already expired."
+            })
+
+        session_id = active_sess["session_id"]
+        now_dt = datetime.now()
+
+        # Prevent duplicate log spam within 3 seconds for the same student & session
+        recent_threshold = (now_dt - timedelta(seconds=3)).strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute("""
+            SELECT log_id FROM page_change_logs
+            WHERE session_id = %s AND student_id = %s AND detected_at >= %s
+            LIMIT 1
+        """, (session_id, student_id, recent_threshold))
+        recent = cursor.fetchone()
+
+        if recent:
+            cursor.close()
+            db.close()
+            return jsonify({
+                "success": True,
+                "recorded": True,
+                "deduplicated": True,
+                "session_id": session_id
+            })
+
+        now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute("""
+            INSERT INTO page_change_logs (session_id, student_id, event_type, detected_at, details)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (session_id, student_id, event_type, now_str, details))
+        db.commit()
+
+        cursor.close()
+        db.close()
+
+        return jsonify({
+            "success": True,
+            "recorded": True,
+            "session_id": session_id,
+            "session_code": active_sess["session_code"],
+            "event_type": event_type,
+            "detected_at": now_str
+        })
+    except Exception as e:
+        db.rollback()
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": f"Server error: {e}"}), 500
+
+
+@app.route("/api/professor/page-violations", methods=["GET"])
+def api_professor_page_violations():
+    """
+    Professor endpoint: Fetches student page-change violations during QR sessions.
+    """
+    if session.get("role") != "professor" or not session.get("user_id"):
+        return jsonify({"success": False, "message": "Professor login required"}), 403
+
+    prof_id = session.get("user_id")
+    filter_session_id = request.args.get("session_id", type=int)
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database connection failed"}), 503
+
+    cursor = db.cursor(dictionary=True)
+    try:
+        # Check if an active session is currently running for this professor
+        cursor.execute("""
+            SELECT s.session_id, s.session_code, s.created_at, s.expires_at, s.status,
+                   subj.subject_code, subj.subject_name
+            FROM sessions s
+            JOIN subjects subj ON s.subject_id = subj.subject_id
+            WHERE subj.professor_id = %s AND s.status = 'active'
+            ORDER BY s.session_id DESC
+            LIMIT 1
+        """, (prof_id,))
+        active_sess = cursor.fetchone()
+
+        active_session_info = None
+        if active_sess:
+            exp = parse_datetime(active_sess["expires_at"])
+            remaining = max(0, int((exp - datetime.now()).total_seconds())) if exp else 0
+            if remaining <= 0:
+                cursor.execute("UPDATE sessions SET status = 'expired' WHERE session_id = %s", (active_sess["session_id"],))
+                db.commit()
+            else:
+                active_session_info = {
+                    "session_id": active_sess["session_id"],
+                    "session_code": active_sess["session_code"],
+                    "subject_code": active_sess["subject_code"],
+                    "subject_name": active_sess["subject_name"],
+                    "remaining_seconds": remaining,
+                    "expires_at": str(active_sess["expires_at"])
+                }
+
+        # Query violations
+        query = """
+            SELECT l.log_id, l.session_id, l.student_id, l.event_type, l.detected_at, l.details,
+                   u.name as student_name, u.scholar_number, u.roll_number, u.department as student_department, u.email as student_email,
+                   s.session_code, s.status as session_status,
+                   subj.subject_code, subj.subject_name
+            FROM page_change_logs l
+            JOIN users u ON l.student_id = u.user_id
+            JOIN sessions s ON l.session_id = s.session_id
+            JOIN subjects subj ON s.subject_id = subj.subject_id
+            WHERE subj.professor_id = %s
+        """
+        params = [prof_id]
+
+        if filter_session_id:
+            query += " AND l.session_id = %s"
+            params.append(filter_session_id)
+
+        query += " ORDER BY l.log_id DESC LIMIT 300"
+
+        cursor.execute(query, tuple(params))
+        rows = cursor.fetchall()
+
+        formatted_violations = []
+        flagged_student_ids = set()
+
+        for r in rows:
+            flagged_student_ids.add(r["student_id"])
+            det_dt = parse_datetime(r["detected_at"])
+            det_fmt = det_dt.strftime("%d %b %Y, %I:%M:%S %p") if det_dt else str(r["detected_at"])
+            det_time_only = det_dt.strftime("%I:%M:%S %p") if det_dt else str(r["detected_at"])
+
+            formatted_violations.append({
+                "log_id": r["log_id"],
+                "session_id": r["session_id"],
+                "session_code": r["session_code"],
+                "subject_code": r["subject_code"],
+                "subject_name": r["subject_name"],
+                "student_id": r["student_id"],
+                "student_name": r["student_name"],
+                "scholar_number": r["scholar_number"] or "N/A",
+                "roll_number": r["roll_number"] or (r["scholar_number"] or "")[-3:],
+                "student_department": r["student_department"] or "MANIT",
+                "student_email": r["student_email"],
+                "event_type": r["event_type"],
+                "details": r["details"] or "",
+                "detected_at": str(r["detected_at"]),
+                "detected_at_formatted": det_fmt,
+                "detected_time": det_time_only
+            })
+
+        cursor.close()
+        db.close()
+
+        return jsonify({
+            "success": True,
+            "active_session": active_session_info,
+            "violations": formatted_violations,
+            "total_violations": len(formatted_violations),
+            "flagged_students_count": len(flagged_student_ids)
+        })
+    except Exception as e:
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": f"Server error: {e}"}), 500
+
+
+@app.route("/api/professor/clear-page-violations", methods=["POST"])
+def api_clear_page_violations():
+    """Professor clears violation history."""
+    if session.get("role") != "professor" or not session.get("user_id"):
+        return jsonify({"success": False, "message": "Professor login required"}), 403
+
+    prof_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+    target_session_id = data.get("session_id")
+
+    db = get_connection()
+    if not db:
+        return jsonify({"success": False, "message": "Database error"}), 503
+
+    cursor = db.cursor()
+    try:
+        if target_session_id:
+            cursor.execute("""
+                DELETE FROM page_change_logs
+                WHERE session_id = %s AND session_id IN (
+                    SELECT s.session_id FROM sessions s
+                    JOIN subjects subj ON s.subject_id = subj.subject_id
+                    WHERE subj.professor_id = %s
+                )
+            """, (target_session_id, prof_id))
+        else:
+            cursor.execute("""
+                DELETE FROM page_change_logs
+                WHERE session_id IN (
+                    SELECT s.session_id FROM sessions s
+                    JOIN subjects subj ON s.subject_id = subj.subject_id
+                    WHERE subj.professor_id = %s
+                )
+            """, (prof_id,))
+        db.commit()
+        cursor.close()
+        db.close()
+        return jsonify({"success": True, "message": "Violation logs cleared successfully."})
+    except Exception as e:
+        db.rollback()
+        cursor.close()
+        db.close()
+        return jsonify({"success": False, "message": f"Failed to clear logs: {e}"}), 500
+
 
 
 if __name__ == "__main__":

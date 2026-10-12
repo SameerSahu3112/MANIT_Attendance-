@@ -251,6 +251,17 @@ def _init_sqlite():
                 signed_in_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
             );
+
+            CREATE TABLE IF NOT EXISTS page_change_logs (
+                log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                student_id INTEGER NOT NULL,
+                event_type VARCHAR(50) DEFAULT 'tab_switched',
+                detected_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                details VARCHAR(255) DEFAULT '',
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+                FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
         """)
         conn.commit()
 
@@ -401,6 +412,18 @@ def _init_mysql():
                 browser_id VARCHAR(64) NOT NULL,
                 signed_in_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS page_change_logs (
+                log_id INT AUTO_INCREMENT PRIMARY KEY,
+                session_id INT,
+                student_id INT NOT NULL,
+                event_type VARCHAR(50) DEFAULT 'tab_switched',
+                detected_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                details VARCHAR(255) DEFAULT '',
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+                FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             """
         ]

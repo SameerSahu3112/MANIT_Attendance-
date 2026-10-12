@@ -22,6 +22,9 @@ interface StudentItem {
   roll_number?: string;
   is_present?: boolean;
   scanned_at_formatted?: string;
+  has_violation?: boolean;
+  violation_count?: number;
+  last_violation_at?: string;
 }
 
 export function FacultyPage() {
@@ -39,6 +42,7 @@ export function FacultyPage() {
   const [remainingSeconds, setRemainingSeconds] = useState(60);
   const [isExpired, setIsExpired] = useState(false);
   const [sessionAttendees, setSessionAttendees] = useState<StudentItem[]>([]);
+  const [sessionViolationsCount, setSessionViolationsCount] = useState<number>(0);
   const [activeFilter, setActiveFilter] = useState<'all' | 'present' | 'absent'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -160,6 +164,10 @@ export function FacultyPage() {
 
             if (hasNewScan && knownScansRef.current.size > 0) {
               playCheckinChime();
+            }
+
+            if (res.violations_count !== undefined) {
+              setSessionViolationsCount(res.violations_count);
             }
 
             setSessionAttendees(students);
