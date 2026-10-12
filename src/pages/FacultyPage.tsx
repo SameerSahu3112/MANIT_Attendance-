@@ -315,6 +315,16 @@ export function FacultyPage() {
                 <Icon name="history" className="size-4" /> Past Sessions
               </Button>
             </Link>
+            <Link to="/professor/page-violations">
+              <Button variant="secondary" className="relative gap-2">
+                <Icon name="alert" className="size-4" /> Page-Change Alerts
+                {sessionViolationsCount > 0 && (
+                  <span className="absolute -right-2 -top-2 grid size-5 place-items-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-sm animate-pulse">
+                    {sessionViolationsCount}
+                  </span>
+                )}
+              </Button>
+            </Link>
           </div>
         </div>
       </section>
@@ -585,6 +595,7 @@ export function FacultyPage() {
                   <th className="px-5 py-3.5">Student Name</th>
                   <th className="px-5 py-3.5">Status</th>
                   <th className="px-5 py-3.5">Verified Scan Time</th>
+                  <th className="px-5 py-3.5">Integrity</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -593,7 +604,7 @@ export function FacultyPage() {
                     filteredAttendees.map((s) => (
                       <tr
                         key={s.user_id}
-                        className={`transition ${s.is_present ? 'bg-success-soft/30 hover:bg-success-soft/50' : 'hover:bg-soft'}`}
+                        className={`transition ${s.has_violation ? 'bg-rose-500/5 hover:bg-rose-500/10' : s.is_present ? 'bg-success-soft/30 hover:bg-success-soft/50' : 'hover:bg-soft'}`}
                       >
                         <td className="px-5 py-4 font-mono font-semibold text-brand">
                           {s.roll_number || 'N/A'}
@@ -601,7 +612,14 @@ export function FacultyPage() {
                         <td className="px-5 py-4 font-mono text-xs text-muted">
                           {s.scholar_number || 'N/A'}
                         </td>
-                        <td className="px-5 py-4 font-medium text-ink">{s.name}</td>
+                        <td className="px-5 py-4 font-medium text-ink">
+                          <span>{s.name}</span>
+                          {s.has_violation && (
+                            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-rose-500/10 border border-rose-500/25 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                              <Icon name="alert" className="size-3" /> {s.violation_count}× tab switched
+                            </span>
+                          )}
+                        </td>
                         <td className="px-5 py-4">
                           <span
                             className={`rounded-full px-2.5 py-1 text-xs font-bold ${
@@ -614,11 +632,20 @@ export function FacultyPage() {
                         <td className="px-5 py-4 text-xs text-muted">
                           {s.scanned_at_formatted || '—'}
                         </td>
+                        <td className="px-5 py-4">
+                          {s.has_violation ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                              ⚠️ Flagged ({s.violation_count})
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted">✓ Clean</span>
+                          )}
+                        </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className="py-10 text-center text-sm text-muted">
+                      <td colSpan={6} className="py-10 text-center text-sm text-muted">
                         No students match the selected filter.
                       </td>
                     </tr>
@@ -638,6 +665,7 @@ export function FacultyPage() {
                           Standby
                         </span>
                       </td>
+                      <td className="px-5 py-4 text-xs text-muted">—</td>
                       <td className="px-5 py-4 text-xs text-muted">—</td>
                     </tr>
                   ))
