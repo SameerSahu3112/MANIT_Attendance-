@@ -4,16 +4,16 @@ import json
 import uuid
 import csv
 import re
+import secrets
 import os
 import ipaddress
 from datetime import datetime, timedelta
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory
 import qrcode
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import Config
-from auth_utils import password_matches
 from db import get_connection, init_db, parse_datetime
 import wifi_manager
 
@@ -28,6 +28,18 @@ def debug():
 # Initialize schema during import as Render's Gunicorn command imports app:app.
 # A missing or unreachable MySQL service should stop startup with a clear error.
 init_db()
+
+
+def password_matches(stored_password, supplied_password):
+    """Support hashed passwords and legacy plain demo passwords."""
+    if not stored_password or not supplied_password:
+        return False
+    try:
+        if stored_password.startswith(("pbkdf2:", "scrypt:")):
+            return check_password_hash(stored_password, supplied_password)
+    except (TypeError, ValueError):
+        pass
+    return secrets.compare_digest(str(stored_password), str(supplied_password))
 
 
 def get_real_client_ip():

@@ -1,8 +1,12 @@
 import unittest
 
 from werkzeug.security import generate_password_hash
+from unittest.mock import patch
 
-from auth_utils import password_matches
+import db
+
+with patch.object(db, "init_db", return_value=True):
+    from app import password_matches
 
 
 class PasswordStorageTests(unittest.TestCase):
