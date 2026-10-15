@@ -25,8 +25,7 @@ from flask import request
 @app.route("/debug", methods=["GET"])
 def debug():
     return {"status": "ok"}
-# Initialize schema during import as Render's Gunicorn command imports app:app.
-# A missing or unreachable MySQL service should stop startup with a clear error.
+# Initialize the SQLite schema during import as Render's Gunicorn command imports app:app.
 init_db()
 
 
@@ -206,13 +205,13 @@ def claim_browser_login(user_id, browser_id):
     db = get_connection()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT browser_id, (signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
+        cursor.execute("SELECT browser_id, (signed_in_at < datetime('now', '-2 minutes')) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
         lock = cursor.fetchone()
         if lock and lock["browser_id"] != browser_id and not lock["expired"]:
             return False
         cursor.execute("""
             INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
-            ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
+            ON CONFLICT(user_id) DO UPDATE SET browser_id = excluded.browser_id, signed_in_at = CURRENT_TIMESTAMP
         """, (user_id, browser_id))
         db.commit()
         return True

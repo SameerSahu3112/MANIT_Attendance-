@@ -9,8 +9,7 @@ python main.py
 
 Open http://localhost:5001/
 
-The MySQL database must be running. Configure DB_HOST, DB_USER, DB_PASSWORD,
-DB_NAME, and DB_PORT through environment variables when needed.
+The app currently stores data in the SQLite file selected by SQLITE_PATH.
 
 ## Classroom Wi-Fi mode
 
@@ -49,13 +48,11 @@ The database initializer migrates the existing `users` table by adding the
 `scholar_number` column. Existing demo students are assigned scholar numbers
 using the `2611C011YYY` format.
 
-Run `python main.py`, not only the SQL file, after installing the updated
-project. Startup now performs the migration on an existing MySQL database,
-creates missing tables, and stops
-with a clear error instead of starting the web app against an old schema.
+Run `python main.py` after installing the updated project. Startup creates the
+SQLite tables if they do not exist.
 
 The app no longer creates default accounts or demo data. Register accounts or
-load your own records after configuring MySQL.
+load your own records after startup.
 
 The teacher portfolio shows the live count as `Live attendance: N students`
 while the active QR lecture is being polled. The word "session" remains an

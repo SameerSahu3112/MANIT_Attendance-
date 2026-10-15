@@ -46,10 +46,9 @@ A full-stack, anti-proxy classroom attendance platform developed for **Maulana A
     * **Allowed IP or Subnet**: e.g. `192.168.1.0/24` or your machine's Wi-Fi IP.
   * Any student or device attempting access outside the authorized Wi-Fi network is blocked and shown a clean screen displaying the required Wi-Fi network details.
 
-### 5. Database Configuration (MySQL)
-* The application uses MySQL only and fails at startup if it cannot connect; it never creates or falls back to a local database file.
-* Configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` in `.env` locally and in the Render service environment. `render.yaml` declares these as required service variables. Provider aliases `MYSQLHOST`/`MYSQL_HOST`, `MYSQLPORT`/`MYSQL_PORT`, `MYSQLUSER`/`MYSQL_USER`, `MYSQLPASSWORD`/`MYSQL_PASSWORD`, and `MYSQLDATABASE`/`MYSQL_DATABASE` are also supported.
-* The selected MySQL database must already exist. Startup creates the app tables but does not add demo users or sample attendance data.
+### 5. Database Configuration (SQLite)
+* The application currently uses a SQLite database file at `SQLITE_PATH` (default: `attendance.db`). Startup creates the app tables and does not add demo users or sample attendance data.
+* Render's filesystem is temporary unless the service has a persistent disk. Without persistent storage, database records can be lost when the service restarts or redeploys.
 * Wi-Fi settings are stored in `wifi_config.json`, not in the SQL database. Set `WIFI_CONFIG_PATH` to a file on the same persistent disk if those settings must survive redeploys.
 * Account passwords are stored as salted one-way hashes, not readable plaintext. The supplied password is verified as entered, but its original text cannot be recovered from the database.
 * All assets (`Chart.js` and `html5-qrcode`) are bundled locally for 100% offline classroom Wi-Fi operation.
@@ -98,5 +97,5 @@ You can edit `wifi_config.json` directly or use the in-app Wi-Fi modal on the pr
 ```
 
 ### 3. Accounts
-The app does not create default accounts. Register a professor or student in the portal, or load your own records into MySQL.
+The app does not create default accounts. Register a professor or student in the portal, or load your own records into SQLite.
 # Updated UI files
