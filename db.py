@@ -20,9 +20,12 @@ def get_connection(include_database=True):
     try:
         return mysql.connector.connect(**kwargs)
     except MySQLError as exc:
+        error_code = getattr(exc, "errno", "unknown")
+        error_message = getattr(exc, "msg", "connection details unavailable")
         raise RuntimeError(
             f"MySQL connection failed for database '{Config.DB_NAME}'. "
-            "Check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME."
+            f"MySQL error {error_code}: {error_message}. Check the Render service's "
+            "DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME settings."
         ) from exc
 
 

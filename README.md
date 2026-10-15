@@ -48,7 +48,7 @@ A full-stack, anti-proxy classroom attendance platform developed for **Maulana A
 
 ### 5. Database Configuration (MySQL)
 * The application uses MySQL only and fails at startup if it cannot connect; it never creates or falls back to a local database file.
-* Configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` in `.env` locally and in the Render service environment. Render MySQL add-ons that expose `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD`, and `MYSQLDATABASE` are also supported.
+* Configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` in `.env` locally and in the Render service environment. `render.yaml` declares these as required service variables. Provider aliases `MYSQLHOST`/`MYSQL_HOST`, `MYSQLPORT`/`MYSQL_PORT`, `MYSQLUSER`/`MYSQL_USER`, `MYSQLPASSWORD`/`MYSQL_PASSWORD`, and `MYSQLDATABASE`/`MYSQL_DATABASE` are also supported.
 * The selected MySQL database must already exist. Startup creates the app tables but does not add demo users or sample attendance data.
 * Wi-Fi settings are stored in `wifi_config.json`, not in the SQL database. Set `WIFI_CONFIG_PATH` to a file on the same persistent disk if those settings must survive redeploys.
 * Account passwords are stored as salted one-way hashes, not readable plaintext. The supplied password is verified as entered, but its original text cannot be recovered from the database.
