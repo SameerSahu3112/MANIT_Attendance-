@@ -4,16 +4,16 @@ import json
 import uuid
 import csv
 import re
-import secrets
 import os
 import ipaddress
 from datetime import datetime, timedelta
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory
 import qrcode
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
 
 from config import Config
+from auth_utils import password_matches
 from db import get_connection, init_db, parse_datetime
 import wifi_manager
 
@@ -25,16 +25,9 @@ from flask import request
 @app.route("/debug", methods=["GET"])
 def debug():
     return {"status": "ok"}
-# Ensure the database schema + seed data exist no matter how this app is
-# started. main.py's init_db() call only ran under `python main.py` (guarded
-# by `if __name__ == "__main__"`), so gunicorn (`gunicorn app:app`), which
-# imports this module directly, never created the tables in production.
-# CREATE TABLE IF NOT EXISTS makes this safe to call on every worker startup.
-try:
-    if not init_db():
-        print("[STARTUP ERROR] Database initialization failed at import time.")
-except Exception as _init_err:
-    print(f"[STARTUP ERROR] init_db() raised: {_init_err}")
+# Initialize schema during import as Render's Gunicorn command imports app:app.
+# A missing or unreachable MySQL service should stop startup with a clear error.
+init_db()
 
 
 def get_real_client_ip():
@@ -192,18 +185,6 @@ def normalize_scholar_number(value):
     """Normalize scholar number (uppercase, trimmed)."""
     return (value or "").strip().replace(" ", "").upper()
 
-def password_matches(stored_password, supplied_password):
-    """Support hashed passwords and legacy plain demo passwords."""
-    if not stored_password or not supplied_password:
-        return False
-    try:
-        if stored_password.startswith(("pbkdf2:", "scrypt:")):
-            return check_password_hash(stored_password, supplied_password)
-    except (TypeError, ValueError):
-        pass
-    return secrets.compare_digest(str(stored_password), str(supplied_password))
-
-
 def claim_browser_login(user_id, browser_id):
     """Allow one browser profile per account until that profile logs out."""
     if not browser_id:
@@ -213,29 +194,16 @@ def claim_browser_login(user_id, browser_id):
     db = get_connection()
     cursor = db.cursor(dictionary=True)
     try:
-        from db import _USE_SQLITE
-        if _USE_SQLITE:
-            cursor.execute("SELECT browser_id, (signed_in_at < datetime('now', '-2 minutes')) AS expired FROM browser_login_locks WHERE user_id = ?", (user_id,))
-            lock = cursor.fetchone()
-            if lock and lock["browser_id"] != browser_id and not lock["expired"]:
-                return False
-            cursor.execute("""
-                INSERT INTO browser_login_locks (user_id, browser_id, signed_in_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(user_id) DO UPDATE SET browser_id = excluded.browser_id, signed_in_at = CURRENT_TIMESTAMP
-            """, (user_id, browser_id))
-            db.commit()
-            return True
-        else:
-            cursor.execute("SELECT browser_id, (signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
-            lock = cursor.fetchone()
-            if lock and lock["browser_id"] != browser_id and not lock["expired"]:
-                return False
-            cursor.execute("""
-                INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
-                ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
-            """, (user_id, browser_id))
-            db.commit()
-            return True
+        cursor.execute("SELECT browser_id, (signed_in_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
+        lock = cursor.fetchone()
+        if lock and lock["browser_id"] != browser_id and not lock["expired"]:
+            return False
+        cursor.execute("""
+            INSERT INTO browser_login_locks (user_id, browser_id) VALUES (%s, %s)
+            ON DUPLICATE KEY UPDATE browser_id = VALUES(browser_id), signed_in_at = CURRENT_TIMESTAMP
+        """, (user_id, browser_id))
+        db.commit()
+        return True
     except Exception as e:
         print(f"[BROWSER LOCK WARNING] {e}")
         return True

@@ -16,12 +16,12 @@ def main():
     print("   Security: 1-Minute Strict Expiration Window + Classroom Wi-Fi")
     print("================================================================")
     
-    # 1. Verify and initialize database tables and seed records
-    print("⚡ Checking database connection & schema (MySQL with SQLite fallback)...")
+    # 1. Verify and initialize MySQL tables
+    print("⚡ Checking MySQL connection & schema...")
     try:
         if not init_db():
             raise RuntimeError("Database initialization failed")
-        print("✅ Database ready: Verified tables with faculty, subjects & students.")
+        print("✅ MySQL database schema is ready.")
     except Exception as e:
         print(f"❌ Database initialization failed: {e}")
         sys.exit(1)

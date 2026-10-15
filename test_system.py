@@ -140,8 +140,8 @@ def _run_tests():
 
     print("\n--- 8. Testing Student Details Roster API ---")
     client.post("/professor/login", data={
-        "email": "bholanathroy@manit.ac.in",
-        "password": "prof123"
+        "email": test_prof_email,
+        "password": "password123"
     })
     students_res = client.get("/api/students-list")
     assert students_res.status_code == 200

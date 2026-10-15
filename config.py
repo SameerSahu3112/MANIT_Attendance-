@@ -20,19 +20,13 @@ class Config:
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 
-    # Database backend: auto (tries MySQL, falls back to SQLite), mysql, or sqlite
-    DB_BACKEND = os.environ.get('DB_BACKEND', 'auto').strip().lower()
-
     # MySQL Database Configuration
     # Support Railway MySQL environment variables
     DB_HOST = os.environ.get('MYSQLHOST') or os.environ.get('DB_HOST', 'localhost')
     DB_USER = os.environ.get('MYSQLUSER') or os.environ.get('DB_USER', 'root')
-    DB_PASSWORD = os.environ.get('MYSQLPASSWORD') or os.environ.get('DB_PASSWORD', 'hda77063')
-    DB_NAME = os.environ.get('MYSQLDATABASE') or os.environ.get('MYSQLDATABASE') or os.environ.get('DB_NAME', 'attendance_db')
+    DB_PASSWORD = os.environ.get('MYSQLPASSWORD') or os.environ.get('DB_PASSWORD', '')
+    DB_NAME = os.environ.get('MYSQLDATABASE') or os.environ.get('DB_NAME', 'attendance_db')
     DB_PORT = int(os.environ.get('MYSQLPORT') or os.environ.get('DB_PORT', 3306))
-
-    # SQLite path (deprecated, kept for backward compatibility)
-    SQLITE_PATH = os.environ.get('SQLITE_PATH', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'attendance.db'))
 
     # Dynamic QR Attendance Settings
     QR_EXPIRY_MINUTES = 1  # Strictly enforced 1-minute TTL

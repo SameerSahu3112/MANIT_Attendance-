@@ -51,17 +51,11 @@ using the `2611C011YYY` format.
 
 Run `python main.py`, not only the SQL file, after installing the updated
 project. Startup now performs the migration on an existing MySQL database,
-creates the professor account and subjects if they are missing, and stops
+creates missing tables, and stops
 with a clear error instead of starting the web app against an old schema.
 
-The built-in professor login is:
-
-```text
-Email:    bholanathroy@manit.ac.in
-Password: prof123
-```
-
-Change that demo password before using the system outside local testing.
+The app no longer creates default accounts or demo data. Register accounts or
+load your own records after configuring MySQL.
 
 The teacher portfolio shows the live count as `Live attendance: N students`
 while the active QR lecture is being polled. The word "session" remains an
