@@ -125,7 +125,7 @@
       {% if allowed %}
       <div class="eyebrow">Access verified</div>
       <h1>Classroom network detected</h1>
-      <p>Your IP is within the configured classroom range.</p>
+      <p>Your connection meets the classroom network requirements.</p>
       {% else %}
       <div class="eyebrow">Classroom access restriction</div>
       <h1>Classroom Wi-Fi required</h1>
@@ -140,37 +140,11 @@
           <dt>Wi-Fi name</dt>
           <dd>{{ info.wifi_ssid }}</dd>
         </div>
-        <div class="row">
-          <dt>Allowed IP range</dt>
-          <dd>{{ info.configured_network or info.effective_subnet }}</dd>
-        </div>
-        <div class="row">
-          <dt>Detected client IP</dt>
-          <dd class="{{ 'allowed' if allowed else 'denied' }}">{{ client_ip or 'Unavailable' }}</dd>
-        </div>
-        {% if cloudflare_ip %}
-        <div class="row">
-          <dt>Cloudflare client IP</dt>
-          <dd>{{ cloudflare_ip }}</dd>
-        </div>
-        {% endif %}
-        {% if reason %}
-        <div class="row">
-          <dt>Access check</dt>
-          <dd class="{{ 'allowed' if allowed else 'denied' }}">{{ reason }}</dd>
-        </div>
-        {% endif %}
-        {% if forwarded_for %}
-        <div class="row">
-          <dt>Forwarded IP chain</dt>
-          <dd>{{ forwarded_for }}</dd>
-        </div>
-        {% endif %}
       </dl>
     </section>
 
     {% if not allowed %}
-    <p class="hint">If you are already on campus Wi-Fi and this IP looks wrong, share the detected IP and forwarded IP chain with your administrator.</p>
+    <p class="hint">If you are already connected to the classroom Wi-Fi, contact your administrator for help.</p>
     {% endif %}
     <button type="button" onclick="window.location.reload()">
       {% if allowed %}Continue / refresh{% else %}Retry connection check{% endif %}

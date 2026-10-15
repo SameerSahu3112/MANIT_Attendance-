@@ -9,16 +9,10 @@ export function WifiBlockedPage() {
   const [retried, setRetried] = useState(false);
   const [checking, setChecking] = useState(false);
   const [networkInfo, setNetworkInfo] = useState<{
-    detected_ip?: string;
-    forwarded_for?: string;
     allowed?: boolean;
-    reason?: string;
     wifi_ssid?: string;
-    configured_network?: string;
   }>({
-    detected_ip: 'Detecting...',
     wifi_ssid: 'MANIT Campus Wi-Fi',
-    configured_network: '202.89.79.0-202.89.79.254',
     allowed: false,
   });
 
@@ -27,15 +21,8 @@ export function WifiBlockedPage() {
     try {
       const data = await api.get('/debug-wifi');
       setNetworkInfo({
-        detected_ip: data.detected_ip,
-        forwarded_for: data.forwarded_for,
         allowed: data.allowed,
-        reason: data.reason,
         wifi_ssid: data.config?.wifi_ssid || 'MANIT Campus Wi-Fi',
-        configured_network:
-          data.config?.allowed_ip_or_subnet ||
-          data.effective_network ||
-          '202.89.79.0-202.89.79.254',
       });
       setRetried(true);
     } catch {
@@ -72,29 +59,6 @@ export function WifiBlockedPage() {
               <span className="text-muted">Wi-Fi Network (SSID)</span>
               <strong className="text-right text-ink">{networkInfo.wifi_ssid}</strong>
             </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="text-muted">Allowed Subnet Range</span>
-              <strong className="font-mono text-right text-ink">{networkInfo.configured_network}</strong>
-            </div>
-            <div className="h-px bg-line" />
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="text-muted">Detected Client IP</span>
-              <strong
-                className={`font-mono text-right ${
-                  networkInfo.allowed ? 'text-success' : 'text-danger'
-                }`}
-              >
-                {networkInfo.detected_ip} {networkInfo.allowed ? '(Authorized)' : '(Outside Approved Range)'}
-              </strong>
-            </div>
-            {networkInfo.forwarded_for && (
-              <div className="flex flex-wrap justify-between gap-2">
-                <span className="text-muted">Proxy IP chain</span>
-                <strong className="max-w-full break-all text-right font-mono text-xs text-ink">
-                  {networkInfo.forwarded_for}
-                </strong>
-              </div>
-            )}
           </div>
         </div>
 

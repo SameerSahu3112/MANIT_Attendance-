@@ -24,16 +24,7 @@ from flask import request
 
 @app.route("/debug", methods=["GET"])
 def debug():
-    forwarded = request.headers.get("X-Forwarded-For")
-
-    return {
-        "private_ip": request.args.get("private_ip"),
-        "public_ip": forwarded.split(",")[0].strip() if forwarded else None,
-        "remote_addr": request.remote_addr,
-        "x_forwarded_for": forwarded,
-        "x_real_ip": request.headers.get("X-Real-IP"),
-        "host": request.host
-    }
+    return {"status": "ok"}
 # Ensure the database schema + seed data exist no matter how this app is
 # started. main.py's init_db() call only ran under `python main.py` (guarded
 # by `if __name__ == "__main__"`), so gunicorn (`gunicorn app:app`), which
@@ -107,16 +98,12 @@ def restrict_to_classroom_network():
         return jsonify({
             "success": False,
             "message": f"Classroom Wi-Fi required. Connect to '{info['wifi_ssid']}'",
-            "network_info": info
         }), 403
 
     return render_template(
         "wifi_blocked.html",
-        info=info,
-        client_ip=client_ip,
-        forwarded_for=request.headers.get("X-Forwarded-For", ""),
-        cloudflare_ip=request.headers.get("CF-Connecting-IP", ""),
-        reason=reason,
+        info={"wifi_ssid": info["wifi_ssid"]},
+        allowed=False,
     ), 403
 
 
@@ -324,14 +311,8 @@ def debug_wifi():
     return jsonify({
         "config": {
             "wifi_ssid": config.get("wifi_ssid", "MANIT"),
-            "allowed_ip_or_subnet": config.get("allowed_ip_or_subnet", ""),
         },
-        "detected_ip": client_ip,
-        "forwarded_for": request.headers.get("X-Forwarded-For", ""),
-        "cloudflare_ip": request.headers.get("CF-Connecting-IP", ""),
         "allowed": allowed,
-        "reason": reason,
-        "effective_network": str(wifi_manager.get_effective_network()) if wifi_manager.get_effective_network() else None,
         "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
     })
 
@@ -923,12 +904,8 @@ def serve_wifi_blocked_page():
     allowed, reason = wifi_manager.is_client_allowed(client_ip)
     return render_template(
         "wifi_blocked.html",
-        info=info,
-        client_ip=client_ip,
-        forwarded_for=request.headers.get("X-Forwarded-For", ""),
-        cloudflare_ip=request.headers.get("CF-Connecting-IP", ""),
+        info={"wifi_ssid": info["wifi_ssid"]},
         allowed=allowed,
-        reason=reason,
     ), 200 if allowed else 403
 
 
