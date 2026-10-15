@@ -58,6 +58,23 @@ A full-stack, anti-proxy classroom attendance platform developed for **Maulana A
 
 ## 🚀 Quick Start
 
+### Deploying on Render
+
+The React interface must be built before Gunicorn starts so Flask can serve the
+JavaScript and CSS files from `dist/assets`. `render.yaml` contains the
+Blueprint build and start commands. For an existing Render service that is not
+managed by a Blueprint, set its **Build Command** to:
+
+```bash
+npm ci && npm run build && pip install -r requirements.txt
+```
+
+Keep its **Start Command** as:
+
+```bash
+gunicorn app:app --bind 0.0.0.0:$PORT --workers 4
+```
+
 ### 1. Run Server
 ```bash
 python3 main.py
