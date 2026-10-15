@@ -44,6 +44,7 @@ export function PageViolationsPage() {
   const [activeSession, setActiveSession] = useState<ActiveSessionData | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [flaggedCount, setFlaggedCount] = useState(0);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'tab_switched' | 'window_blurred' | 'navigated_away'>('all');
@@ -62,10 +63,15 @@ export function PageViolationsPage() {
         setActiveSession(res.active_session || null);
         setTotalCount(res.total_violations || 0);
         setFlaggedCount(res.flagged_students_count || 0);
+        setConnectionError(null);
+      } else {
+        setConnectionError(res.message || 'The page-monitor service returned an unsuccessful response.');
       }
     } catch (err: any) {
       if (err?.status === 401 || err?.status === 403) {
         navigate('/professor/login');
+      } else {
+        setConnectionError(err?.message || 'Could not connect to the page-monitor service.');
       }
     } finally {
       if (!silent) setLoading(false);
@@ -282,6 +288,16 @@ export function PageViolationsPage() {
           </div>
         )}
 
+        {connectionError && (
+          <div role="alert" className="mb-6 flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="font-bold">Page-monitor connection problem</div>
+              <div className="mt-1">{connectionError}. Incident totals may be out of date.</div>
+            </div>
+            <Button variant="secondary" onClick={() => fetchViolations(false)} className="shrink-0">Try again</Button>
+          </div>
+        )}
+
         {/* Live Active Session Banner */}
         {activeSession && (
           <div className="mb-6 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 shadow-card">
@@ -319,28 +335,32 @@ export function PageViolationsPage() {
         {/* Metric Cards */}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
-            title="Total Incident Logs"
+            label="Total Incident Logs"
             value={totalCount}
-            subtitle="Recorded while QR was active"
-            variant="brand"
+            detail="Recorded while QR was active"
+            icon="file"
+            tone="brand"
           />
           <MetricCard
-            title="Unique Flagged Students"
+            label="Unique Flagged Students"
             value={flaggedCount}
-            subtitle="Students who left attendance tab"
-            variant={flaggedCount > 0 ? 'accent' : 'default'}
+            detail="Students who left attendance tab"
+            icon="users"
+            tone={flaggedCount > 0 ? 'danger' : 'success'}
           />
           <MetricCard
-            title="Active Monitoring"
-            value={activeSession ? 'LIVE' : 'IDLE'}
-            subtitle={activeSession ? `Session ${activeSession.session_code}` : 'Awaiting next session'}
-            variant="default"
+            label="Active Monitoring"
+            value={activeSession ? 'Live' : 'Waiting'}
+            detail={activeSession ? `Session ${activeSession.session_code}` : 'Starts when a QR session is active'}
+            icon="eye"
+            tone={activeSession ? 'success' : 'gold'}
           />
           <MetricCard
-            title="Latest Incident"
-            value={violations.length > 0 ? violations[0].detected_time : 'None'}
-            subtitle={violations.length > 0 ? violations[0].student_name : 'No violations recorded'}
-            variant="default"
+            label="Latest Incident"
+            value={violations.length > 0 ? violations[0].detected_time : 'No incidents'}
+            detail={violations.length > 0 ? violations[0].student_name : 'No page changes have been recorded'}
+            icon="clock"
+            tone="brand"
           />
         </div>
 
