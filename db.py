@@ -1,11 +1,11 @@
 import os
-import sqlite3
+import pymysql
 from datetime import datetime
 
 from config import Config
 
 
-class SQLiteCursor:
+class MySQLCursor:
     """Expose dictionary rows and the placeholder style used across the app."""
 
     def __init__(self, cursor, dictionary=False):
@@ -13,16 +13,21 @@ class SQLiteCursor:
         self._dictionary = dictionary
 
     def execute(self, sql, params=None):
-        sql = sql.replace("%s", "?")
-        return self._cursor.execute(sql, tuple(params or ()))
+        # PyMySQL uses %s by default, which matches our app's style
+        return self._cursor.execute(sql, params or ())
 
     def executemany(self, sql, params):
-        return self._cursor.executemany(sql.replace("%s", "?"), params)
+        return self._cursor.executemany(sql, params)
 
     def _row(self, row):
         if row is None or not self._dictionary:
             return row
-        return dict(zip((column[0] for column in self._cursor.description), row))
+        if isinstance(row, dict):
+            return row
+        # PyMySQL cursor.description is the same as mysql-connector
+        if self._cursor.description:
+            return dict(zip((column[0] for column in self._cursor.description), row))
+        return row
 
     def fetchone(self):
         return self._row(self._cursor.fetchone())
@@ -42,12 +47,13 @@ class SQLiteCursor:
         self._cursor.close()
 
 
-class SQLiteConnection:
+class MySQLConnection:
     def __init__(self, connection):
         self._connection = connection
 
     def cursor(self, dictionary=False):
-        return SQLiteCursor(self._connection.cursor(), dictionary=dictionary)
+        # PyMySQL has a built-in DictCursor, but we keep the wrapper for consistency
+        return MySQLCursor(self._connection.cursor(), dictionary=dictionary)
 
     def commit(self):
         self._connection.commit()
@@ -59,14 +65,28 @@ class SQLiteConnection:
         self._connection.close()
 
 
-def get_connection(include_database=True):
-    """Open the application's SQLite database. MySQL is not used."""
-    path = Config.SQLITE_PATH
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    connection = sqlite3.connect(path, timeout=30)
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 30000")
-    return SQLiteConnection(connection)
+def get_connection():
+    """Open the application's MySQL database using PyMySQL with SSL."""
+    try:
+        ca_cert = os.environ.get('DB_SSL_CA')
+        ssl_config = None
+        if ca_cert and os.path.exists(ca_cert):
+            ssl_config = {'ca': ca_cert}
+
+        connection = pymysql.connect(
+            host=Config.DB_HOST,
+            port=Config.DB_PORT,
+            user=Config.DB_USER,
+            password=Config.DB_PASSWORD,
+            database=Config.DB_NAME,
+            connect_timeout=10,
+            ssl=ssl_config,
+            cursorclass=pymysql.cursors.Cursor
+        )
+        return MySQLConnection(connection)
+    except Exception as e:
+        print(f"[DATABASE] Error connecting to MySQL: {e}")
+        raise
 
 
 def parse_datetime(value):
@@ -92,58 +112,58 @@ def parse_datetime(value):
 
 
 def init_db():
-    """Create the SQLite schema without adding demo accounts or records."""
+    """Create the MySQL schema."""
     statements = [
         """CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(100) NOT NULL,
             email VARCHAR(100) UNIQUE NOT NULL,
             scholar_number VARCHAR(20) UNIQUE DEFAULT NULL,
             password VARCHAR(255) NOT NULL,
-            role TEXT NOT NULL CHECK (role IN ('professor', 'student')),
+            role VARCHAR(20) NOT NULL CHECK (role IN ('professor', 'student')),
             roll_number VARCHAR(20) UNIQUE DEFAULT NULL,
             department VARCHAR(50) DEFAULT 'Computer Science & Engineering',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )""",
         """CREATE TABLE IF NOT EXISTS subjects (
-            subject_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject_id INT AUTO_INCREMENT PRIMARY KEY,
             subject_code VARCHAR(20) NOT NULL,
             subject_name VARCHAR(100) NOT NULL,
-            professor_id INTEGER NOT NULL,
-            semester INTEGER DEFAULT 5,
+            professor_id INT NOT NULL,
+            semester INT DEFAULT 5,
             FOREIGN KEY (professor_id) REFERENCES users(user_id) ON DELETE CASCADE,
             UNIQUE (professor_id, subject_code)
         )""",
         """CREATE TABLE IF NOT EXISTS sessions (
-            session_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_id INTEGER NOT NULL,
+            session_id INT AUTO_INCREMENT PRIMARY KEY,
+            subject_id INT NOT NULL,
             session_code VARCHAR(20) NOT NULL,
             token VARCHAR(64) UNIQUE NOT NULL,
             created_at DATETIME NOT NULL,
             expires_at DATETIME NOT NULL,
-            status TEXT DEFAULT 'active',
+            status VARCHAR(20) DEFAULT 'active',
             FOREIGN KEY (subject_id) REFERENCES subjects(subject_id) ON DELETE CASCADE
         )""",
         """CREATE TABLE IF NOT EXISTS attendance_logs (
-            log_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id INTEGER NOT NULL,
-            student_id INTEGER NOT NULL,
+            log_id INT AUTO_INCREMENT PRIMARY KEY,
+            session_id INT NOT NULL,
+            student_id INT NOT NULL,
             scanned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            status TEXT DEFAULT 'Present',
+            status VARCHAR(20) DEFAULT 'Present',
             UNIQUE (session_id, student_id),
             FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
             FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
         )""",
         """CREATE TABLE IF NOT EXISTS browser_login_locks (
-            user_id INTEGER PRIMARY KEY,
+            user_id INT PRIMARY KEY,
             browser_id VARCHAR(64) NOT NULL,
             signed_in_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         )""",
         """CREATE TABLE IF NOT EXISTS page_change_logs (
-            log_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id INTEGER,
-            student_id INTEGER NOT NULL,
+            log_id INT AUTO_INCREMENT PRIMARY KEY,
+            session_id INT,
+            student_id INT NOT NULL,
             event_type VARCHAR(50) DEFAULT 'tab_switched',
             detected_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             details VARCHAR(255) DEFAULT '',
@@ -157,10 +177,11 @@ def init_db():
         for statement in statements:
             cursor.execute(statement)
         connection.commit()
-        print(f"[DATABASE] SQLite ready: {Config.SQLITE_PATH}")
+        print(f"[DATABASE] MySQL ready: {Config.DB_NAME} on {Config.DB_HOST}")
         return True
-    except Exception:
+    except Exception as e:
         connection.rollback()
+        print(f"[DATABASE] Error initializing MySQL: {e}")
         raise
     finally:
         cursor.close()

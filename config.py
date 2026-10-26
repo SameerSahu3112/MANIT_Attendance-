@@ -20,12 +20,12 @@ class Config:
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 
-    # SQLite database file. On Render, set this to a persistent-disk path if
-    # the service has a disk attached; otherwise data may reset on redeploy.
-    SQLITE_PATH = os.environ.get(
-        'SQLITE_PATH',
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'attendance.db')
-    )
+    # MySQL database configuration
+    DB_NAME = os.environ.get('DB_NAME', 'defaultdb')
+    DB_HOST = os.environ.get('DB_HOST', 'localhost')
+    DB_PORT = int(os.environ.get('DB_PORT', 3306))
+    DB_USER = os.environ.get('DB_USER', 'root')
+    DB_PASSWORD = os.environ.get('DB_PASSWORD', '')
 
     # Dynamic QR Attendance Settings
     QR_EXPIRY_MINUTES = 1  # Strictly enforced 1-minute TTL
