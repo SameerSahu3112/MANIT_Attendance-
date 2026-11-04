@@ -9,6 +9,8 @@ export interface User {
   scholar_number?: string;
   roll_number?: string;
   department?: string;
+  section?: string;
+  professor_id_code?: string;
 }
 
 interface AuthContextType {

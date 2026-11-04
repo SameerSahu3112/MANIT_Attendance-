@@ -217,6 +217,7 @@ export function StudentPage() {
   const scholarNo = studentInfo?.scholar_number || user?.scholar_number || 'N/A';
   const rollNo = studentInfo?.roll_number || user?.roll_number || 'N/A';
   const department = studentInfo?.department || user?.department || 'Computer Science & Engineering';
+  const section = studentInfo?.section || user?.section || 'A';
 
   // Conic gradient percentage for ring
   const ringPct = Math.min(100, Math.max(0, overallStats.percentage));
@@ -239,8 +240,11 @@ export function StudentPage() {
                 <Icon name="check" className="size-3" /> Verified Student
               </div>
               <Title size="page">{studentName}</Title>
-              <div className="mt-1 text-sm text-muted">
-                {scholarNo} &bull; {department} &bull; Roll No. {rollNo}
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+                <span>{scholarNo} &bull; {department} &bull; Roll No. {rollNo}</span>
+                <span className="rounded-md bg-brand-pale px-2 py-0.5 text-xs font-bold text-brand">
+                  Section {section}
+                </span>
               </div>
             </div>
           </div>

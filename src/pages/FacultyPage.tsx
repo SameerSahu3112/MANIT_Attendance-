@@ -13,6 +13,7 @@ interface Subject {
   subject_code: string;
   subject_name: string;
   semester?: number;
+  section?: string;
 }
 
 interface StudentItem {
@@ -20,6 +21,7 @@ interface StudentItem {
   name: string;
   scholar_number?: string;
   roll_number?: string;
+  section?: string;
   is_present?: boolean;
   scanned_at_formatted?: string;
   has_violation?: boolean;
@@ -34,6 +36,8 @@ export function FacultyPage() {
   // Dashboard Data
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<number | string>('');
+  const [selectedSection, setSelectedSection] = useState<string>('A');
+  const [professorIdCode, setProfessorIdCode] = useState<string>('');
   const [studentsMasterList, setStudentsMasterList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -62,6 +66,7 @@ export function FacultyPage() {
   const [newSubjCode, setNewSubjCode] = useState('');
   const [newSubjName, setNewSubjName] = useState('');
   const [newSubjSem, setNewSubjSem] = useState('5');
+  const [newSubjSection, setNewSubjSection] = useState('A');
   const [subjectError, setSubjectError] = useState<string | null>(null);
 
   // Audio & polling refs
@@ -99,6 +104,10 @@ export function FacultyPage() {
         setSubjects(data.subjects || []);
         if (data.subjects && data.subjects.length > 0) {
           setSelectedSubjectId(data.subjects[0].subject_id);
+          if (data.subjects[0].section) setSelectedSection(data.subjects[0].section);
+        }
+        if (data.professor_id_code) {
+          setProfessorIdCode(data.professor_id_code);
         }
         setStudentsMasterList(data.students_list || []);
         if (data.wifi_info) {
@@ -195,6 +204,7 @@ export function FacultyPage() {
     try {
       const res = await api.post('/api/generate-session', {
         subject_id: parseInt(String(selectedSubjectId)),
+        section: selectedSection,
       });
 
       if (res.success) {
@@ -219,6 +229,7 @@ export function FacultyPage() {
         subject_code: newSubjCode.trim(),
         subject_name: newSubjName.trim(),
         semester: parseInt(newSubjSem) || 5,
+        section: newSubjSection.trim().toUpperCase() || 'A',
       });
 
       if (res.success) {
@@ -299,8 +310,13 @@ export function FacultyPage() {
           <div>
             <Eyebrow>Faculty Workspace</Eyebrow>
             <Title size="page">Good day, {user?.name || 'Professor'}</Title>
-            <div className="mt-2 text-sm text-muted">
-              {user?.department || 'Department of Computer Science & Engineering'} &bull; MANIT Bhopal
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+              <span>{user?.department || 'Department of Computer Science & Engineering'} &bull; MANIT Bhopal</span>
+              {(professorIdCode || user?.professor_id_code) && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-brand-pale px-2.5 py-0.5 font-mono text-xs font-semibold text-brand">
+                  ID: {professorIdCode || user?.professor_id_code}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -354,7 +370,7 @@ export function FacultyPage() {
                   >
                     {subjects.map((sub) => (
                       <option key={sub.subject_id} value={sub.subject_id}>
-                        {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5})
+                        {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5}{sub.section ? ` · Sec ${sub.section}` : ''})
                       </option>
                     ))}
                   </select>
@@ -363,6 +379,26 @@ export function FacultyPage() {
                     No subjects registered yet. Click &quot;Manage Subjects&quot; to add your courses.
                   </div>
                 )}
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-ink">Target Section</label>
+                <div className="grid grid-cols-4 gap-2">
+                  {['A', 'B', 'C', 'D'].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setSelectedSection(sec)}
+                      className={`rounded-xl border py-2.5 text-center text-xs font-bold transition ${
+                        selectedSection === sec
+                          ? 'border-brand bg-brand text-white shadow-sm'
+                          : 'border-line bg-surface text-ink hover:bg-soft'
+                      }`}
+                    >
+                      Sec {sec}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center gap-3 rounded-xl bg-soft p-4 text-sm text-muted">
@@ -389,8 +425,13 @@ export function FacultyPage() {
                   <span className="font-semibold text-brand">Active Session Code</span>
                   <span className="font-mono text-base font-bold text-brand">{activeSession.session_code}</span>
                 </div>
-                <div className="mt-2 text-xs text-muted">
-                  Course: <strong>{activeSession.subject_code} - {activeSession.subject_name}</strong>
+                <div className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <span>Course: <strong>{activeSession.subject_code} - {activeSession.subject_name}</strong></span>
+                  {activeSession.section && (
+                    <span className="rounded bg-brand px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      Section {activeSession.section}
+                    </span>
+                  )}
                 </div>
                 <div className="mt-1 text-xs text-muted">
                   Created at: {activeSession.created_at}
@@ -415,7 +456,18 @@ export function FacultyPage() {
                   Projected QR Code
                 </div>
                 <div className={`mt-1 font-semibold ${activeSession ? 'text-white' : 'text-ink'}`}>
-                  {activeSession ? `${activeSession.subject_code} · ${activeSession.subject_name}` : 'No active session'}
+                  {activeSession ? (
+                    <span className="flex items-center gap-2">
+                      <span>{activeSession.subject_code} · {activeSession.subject_name}</span>
+                      {activeSession.section && (
+                        <span className="rounded bg-white/20 px-2 py-0.5 text-xs font-bold text-white">
+                          Section {activeSession.section}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    'No active session'
+                  )}
                 </div>
               </div>
               <span
@@ -527,7 +579,9 @@ export function FacultyPage() {
         <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
           <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Title size="card">Live Classroom Roster</Title>
+              <Title size="card">
+                Live Classroom Roster {activeSession?.section ? `— Section ${activeSession.section}` : selectedSection ? `— Section ${selectedSection}` : ''}
+              </Title>
               <div className="mt-1 text-xs text-muted">
                 Updates dynamically with audible chime upon verified student scan
               </div>
@@ -764,7 +818,7 @@ export function FacultyPage() {
                       <div>
                         <span className="font-mono font-bold text-brand">{sub.subject_code}</span> &bull;{' '}
                         <span className="font-medium text-ink">{sub.subject_name}</span>
-                        <span className="ml-2 text-xs text-muted">(Sem {sub.semester})</span>
+                        <span className="ml-2 text-xs text-muted">(Sem {sub.semester}{sub.section ? ` · Sec ${sub.section}` : ''})</span>
                       </div>
                       <button
                         type="button"
@@ -785,7 +839,7 @@ export function FacultyPage() {
             {/* Add new subject form */}
             <form onSubmit={handleAddSubject} className="mt-6 border-t border-line pt-5 space-y-4">
               <div className="text-xs font-bold uppercase tracking-wider text-muted">Add New Course</div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <Field
                   label="Course Code"
                   placeholder="e.g. CS-301"
@@ -801,6 +855,19 @@ export function FacultyPage() {
                   onChange={(e) => setNewSubjSem(e.target.value)}
                   required
                 />
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-ink">Section</label>
+                  <select
+                    value={newSubjSection}
+                    onChange={(e) => setNewSubjSection(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
+                  >
+                    <option value="A">Section A</option>
+                    <option value="B">Section B</option>
+                    <option value="C">Section C</option>
+                    <option value="D">Section D</option>
+                  </select>
+                </div>
               </div>
               <Field
                 label="Course Name"

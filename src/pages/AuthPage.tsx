@@ -29,6 +29,7 @@ export function AuthPage() {
   const [scholarNumber, setScholarNumber] = useState('');
   const [email, setEmail] = useState('');
   const [department, setDepartment] = useState('Computer Science & Engineering');
+  const [section, setSection] = useState('A');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -68,6 +69,7 @@ export function AuthPage() {
             scholar_number: scholarNumber,
             email,
             department,
+            section,
             password,
             confirm_password: confirmPassword,
           });
@@ -256,6 +258,15 @@ export function AuthPage() {
                 options={departments}
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
+              />
+            )}
+
+            {mode === 'register' && role === 'student' && (
+              <SelectField
+                label="Class Section"
+                options={['Section A', 'Section B', 'Section C', 'Section D']}
+                value={`Section ${section}`}
+                onChange={(e) => setSection(e.target.value.replace('Section ', '').trim())}
               />
             )}
 
