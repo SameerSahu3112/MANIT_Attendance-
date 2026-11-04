@@ -66,7 +66,7 @@ export function AuthPage() {
           // Register student
           const res = await registerStudent({
             name,
-            scholar_number: scholarNumber,
+            roll_number: scholarNumber,
             email,
             department,
             section,
@@ -213,9 +213,9 @@ export function AuthPage() {
 
             {mode === 'register' && role === 'student' && (
               <Field
-                label="MANIT Scholar Number"
-                placeholder="Scholar number"
-                helper="Format: 2611X011YYY, where X is your branch code."
+                label="Roll Number"
+                placeholder="Roll number"
+                helper="Enter your official MANIT roll number."
                 value={scholarNumber}
                 onChange={(e) => setScholarNumber(e.target.value)}
                 required
@@ -225,8 +225,8 @@ export function AuthPage() {
             {role === 'student' ? (
               mode === 'login' ? (
                 <Field
-                  label="Scholar number or Email"
-                  placeholder="Scholar number or email"
+                  label="Roll Number or Email"
+                  placeholder="Roll number or email"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   required

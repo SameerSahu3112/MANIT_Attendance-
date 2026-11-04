@@ -223,9 +223,9 @@ def create_qr_code_data_url(payload_dict):
     img_b64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
     return f"data:image/png;base64,{img_b64}"
 
-def normalize_scholar_number(value):
-    """Normalize scholar number (uppercase, trimmed)."""
-    return (value or "").strip().replace(" ", "").upper()
+def normalize_roll_number(value):
+    """Normalize roll number (trimmed, uppercase)."""
+    return (value or "").strip().upper()
 
 def claim_browser_login(user_id, browser_id):
     """Allow one browser profile per account until that profile logs out."""
@@ -272,7 +272,14 @@ def release_browser_login(user_id, browser_id):
 def after_request(response):
     """Enable CORS for React frontend."""
     origin = request.headers.get('Origin')
-    allowed_origins = ['http://localhost:5173', 'http://localhost:5001', 'http://127.0.0.1:5001', 'http://192.168.0.109:5001']
+    # Add Render URL to allowed origins
+    allowed_origins = [
+        'http://localhost:5173',
+        'http://localhost:5001',
+        'http://127.0.0.1:5001',
+        'http://192.168.0.109:5001',
+        'https://ce-94gz.onrender.com'
+    ]
     if origin in allowed_origins:
         response.headers.add('Access-Control-Allow-Origin', origin)
     response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Browser-ID')

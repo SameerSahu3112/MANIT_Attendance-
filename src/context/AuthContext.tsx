@@ -19,7 +19,7 @@ interface AuthContextType {
   loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
   registerStudent: (data: {
     name: string;
-    scholar_number: string;
+    roll_number: string;
     email: string;
     department: string;
     password: string;
