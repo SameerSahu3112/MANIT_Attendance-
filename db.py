@@ -1,77 +1,90 @@
 import os
-import json
+import psycopg2
+from psycopg2 import extras
 from datetime import datetime
 
 from config import Config
-from supabase import create_client, Client
 
-class SupabaseCursor:
-    """Wrapper to make Supabase API feel like a SQL cursor for minimal app changes."""
 
-    def __init__(self, client: Client, table: str):
-        self.client = client
-        self.table = table
-        self._last_result = None
-        self._description = None
+class PostgreSQLCursor:
+    """Cursor that exposes dictionary rows and supports %s placeholders."""
+
+    def __init__(self, cursor, dictionary=False):
+        self._cursor = cursor
+        self._dictionary = dictionary
 
     def execute(self, sql, params=None):
-        # This is a simplified mapper. In a real app, we'd parse the SQL.
-        # For this app, we map common patterns to Supabase API calls.
+        # PostgreSQL uses %s placeholders, which matches our app's style
+        return self._cursor.execute(sql, params or ())
 
-        sql_upper = sql.upper()
+    def executemany(self, sql, params):
+        return self._cursor.executemany(sql, params)
 
-        if "SELECT * FROM" in sql_upper:
-            table = sql.split("FROM")[1].split("WHERE")[0].strip()
-            # Basic WHERE clause parsing
-            query = self.client.table(table).select("*")
-            if "WHERE" in sql_upper:
-                # This is a naive parser for demonstration
-                # In a full migration, we'd map the specific app queries
-                pass
-            self._last_result = query.execute().data
-            return self
-
-        if "INSERT INTO" in sql_upper:
-            # Handle inserts
-            pass
-
-        return self
+    def _row(self, row):
+        if row is None:
+            return None
+        if self._dictionary and isinstance(row, tuple):
+            if self._cursor.description:
+                return dict(zip((column[0] for column in self._cursor.description), row))
+        return row
 
     def fetchone(self):
-        return self._last_result[0] if self._last_result and len(self._last_result) > 0 else None
+        return self._row(self._cursor.fetchone())
 
     def fetchall(self):
-        return self._last_result or []
+        return [self._row(row) for row in self._cursor.fetchall()]
+
+    @property
+    def lastrowid(self):
+        # PostgreSQL doesn't have lastrowid in the same way.
+        # The app should ideally use RETURNING id.
+        return None
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
 
     def close(self):
-        pass
+        self._cursor.close()
 
-class SupabaseConnection:
-    def __init__(self, client: Client):
-        self.client = client
+
+class PostgreSQLConnection:
+    def __init__(self, connection):
+        self._connection = connection
 
     def cursor(self, dictionary=False):
-        # Since Supabase always returns dicts, dictionary=True is default
-        return SupabaseCursor(self.client, "")
+        # Use DictCursor for dictionary support
+        if dictionary:
+            return PostgreSQLCursor(self._connection.cursor(cursor_factory=extras.DictCursor), dictionary=True)
+        return PostgreSQLCursor(self._connection.cursor(), dictionary=False)
 
     def commit(self):
-        pass
+        self._connection.commit()
 
     def rollback(self):
-        pass
+        self._connection.rollback()
 
     def close(self):
-        pass
+        self._connection.close()
+
 
 def get_connection():
-    """Initialize Supabase client."""
-    url = Config.SUPABASE_URL
-    key = Config.SUPABASE_PUBLISHABLE_KEY
-    if not url or not key:
-        raise RuntimeError("Supabase URL or Key missing in .env")
+    """Open connection to Supabase PostgreSQL database."""
+    db_url = os.environ.get('DATABASE_URL')
+    if not db_url:
+        raise RuntimeError("DATABASE_URL not found in .env. Please add your Supabase connection string.")
 
-    client = create_client(url, key)
-    return SupabaseConnection(client)
+    try:
+        # Supabase connection via pooler requires sslmode='require'
+        connection = psycopg2.connect(
+            db_url,
+            sslmode='require'
+        )
+        return PostgreSQLConnection(connection)
+    except Exception as e:
+        print(f"[DATABASE] Error connecting to PostgreSQL: {e}")
+        raise
+
 
 def parse_datetime(value):
     if value is None:
@@ -94,17 +107,90 @@ def parse_datetime(value):
     except (TypeError, ValueError):
         return None
 
+
 def init_db():
-    """Supabase tables are managed via the Dashboard. This function now just pings the API."""
+    """Create the PostgreSQL schema."""
+    statements = [
+        """CREATE TABLE IF NOT EXISTS users (
+            user_id SERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            scholar_number TEXT UNIQUE DEFAULT NULL,
+            professor_id_code TEXT UNIQUE DEFAULT NULL,
+            password TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('professor', 'student')),
+            roll_number TEXT DEFAULT NULL,
+            department TEXT DEFAULT 'Computer Science & Engineering',
+            section TEXT DEFAULT 'A',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        )""",
+        """CREATE TABLE IF NOT EXISTS subjects (
+            subject_id SERIAL PRIMARY KEY,
+            subject_code TEXT NOT NULL,
+            subject_name TEXT NOT NULL,
+            professor_id INTEGER NOT NULL,
+            semester INTEGER DEFAULT 5,
+            section TEXT DEFAULT 'A',
+            FOREIGN KEY (professor_id) REFERENCES users(user_id) ON DELETE CASCADE,
+            UNIQUE (professor_id, subject_code, section)
+        )""",
+        """CREATE TABLE IF NOT EXISTS sessions (
+            session_id SERIAL PRIMARY KEY,
+            subject_id INTEGER NOT NULL,
+            professor_id INTEGER NOT NULL,
+            section TEXT DEFAULT 'A',
+            session_code TEXT NOT NULL,
+            token TEXT UNIQUE NOT NULL,
+            created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+            expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+            status TEXT DEFAULT 'active' CHECK (status IN ('active', 'expired', 'closed')),
+            FOREIGN KEY (subject_id) REFERENCES subjects(subject_id) ON DELETE CASCADE,
+            FOREIGN KEY (professor_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )""",
+        """CREATE TABLE IF NOT EXISTS attendance_logs (
+            log_id SERIAL PRIMARY KEY,
+            session_id INTEGER NOT NULL,
+            student_id INTEGER NOT NULL,
+            section TEXT DEFAULT 'A',
+            scanned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            status TEXT DEFAULT 'Present' CHECK (status IN ('Present', 'Late', 'Invalid')),
+            UNIQUE (session_id, student_id),
+            FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+            FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )""",
+        """CREATE TABLE IF NOT EXISTS browser_login_locks (
+            user_id INTEGER PRIMARY KEY,
+            browser_id TEXT NOT NULL,
+            signed_in_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )""",
+        """CREATE TABLE IF NOT EXISTS page_change_logs (
+            log_id SERIAL PRIMARY KEY,
+            session_id INTEGER,
+            student_id INTEGER NOT NULL,
+            event_type TEXT DEFAULT 'tab_switched',
+            detected_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            details TEXT DEFAULT '',
+            FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+            FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )""",
+    ]
+
     try:
-        conn = get_connection()
-        # Simple ping to verify connection
-        conn.client.table("users").select("count").execute()
-        print("[DATABASE] Supabase connection verified.")
+        connection = get_connection()
+        cursor = connection.cursor()
+        for statement in statements:
+            cursor.execute(statement)
+        connection.commit()
+        print("[DATABASE] Supabase PostgreSQL schema initialized.")
         return True
     except Exception as e:
-        print(f"[DATABASE] Supabase init failed: {e}")
+        print(f"[DATABASE] Error initializing schema: {e}")
         return False
+    finally:
+        if 'cursor' in locals(): cursor.close()
+        if 'connection' in locals(): connection.close()
+
 
 if __name__ == "__main__":
     init_db()
