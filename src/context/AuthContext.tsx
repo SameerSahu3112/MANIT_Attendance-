@@ -72,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginStudent = async (identifier: string, password: string) => {
     try {
-      const res = await api.post('/api/auth/student/login', { identifier, password });
+      const res = await api.post('/api/auth/student/login', { roll_number: identifier, password });
       if (res.success && res.user) {
         setUser(res.user);
         return { success: true };

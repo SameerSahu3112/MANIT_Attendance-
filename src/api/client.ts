@@ -3,6 +3,8 @@
  * Supports cookie-based sessions, json serialization, and error handling.
  */
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+
 export class ApiError extends Error {
   status: number;
   data: any;
@@ -28,6 +30,7 @@ function getBrowserId(): string {
 }
 
 async function request<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const url = API_BASE_URL ? `${API_BASE_URL}${endpoint}` : endpoint;
   const config: RequestInit = {
     ...options,
     credentials: 'include',
@@ -39,7 +42,7 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
     },
   };
 
-  const response = await fetch(endpoint, config);
+  const response = await fetch(url, config);
 
   let data: any;
   const contentType = response.headers.get('content-type');
