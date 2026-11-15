@@ -6,7 +6,11 @@ from wifi_manager import load_wifi_config
 load_dotenv()
 
 class Config:
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'manit_dynamic_qr_secret_2026')
+    import secrets as _secrets
+    SECRET_KEY = os.environ.get('SECRET_KEY')
+    if not SECRET_KEY:
+        SECRET_KEY = _secrets.token_hex(32)
+        print("[Config] WARNING: SECRET_KEY not set; generated a random one (sessions reset on restart). Set SECRET_KEY in .env for production.")
 
     # Flask server configuration used by main.py
     FLASK_HOST = os.environ.get('FLASK_HOST', '0.0.0.0')
