@@ -350,17 +350,20 @@ def health():
 
 @app.route("/debug-db")
 def debug_db():
+    import os as _os
+    url = _os.environ.get("DATABASE_URL", "")
+    if not url:
+        return jsonify({"ok": False, "error": "DATABASE_URL not set"}), 503
     try:
-        db = get_connection()
-        if not db:
-            return jsonify({"ok": False, "error": "connection failed"}), 503
-        cur = db.cursor()
+        import psycopg2
+        conn = psycopg2.connect(url, sslmode="require", connect_timeout=10)
+        cur = conn.cursor()
         cur.execute("SELECT 1")
         cur.close()
-        db.close()
+        conn.close()
         return jsonify({"ok": True}), 200
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": False, "error": str(e), "host": url.split("@")[-1].split("/")[0] if "@" in url else "n/a"}), 500
 
 @app.route("/debug-wifi")
 def debug_wifi():
