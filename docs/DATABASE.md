@@ -26,3 +26,12 @@ See `database.sql` for the full schema. Tables: `users`, `subjects`, `attendance
 ## Local fallback
 
 If the DB is unreachable, the app still starts (schema init is skipped). Login will return "Database connection failed" until the DB is reachable.
+
+## Seeding students from the allotment PDF
+
+```bash
+DATABASE_URL=postgresql://... .venv/bin/python scripts/seed_students.py
+```
+
+This parses `I Sem Allotment of Electives 2026-27 Final1.pdf` and inserts ~1211 students.
+Default password for each student = their scholar number.
