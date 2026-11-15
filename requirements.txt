@@ -4,7 +4,6 @@ qrcode[pil]>=7.4
 Pillow>=9.0
 gunicorn
 python-dotenv
-supabase>=2.0.0
 cryptography
 psycopg2-binary
 redis>=5.0.0

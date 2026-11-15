@@ -20,11 +20,7 @@ class Config:
     WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
     WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
 
-    # Supabase Configuration (for future migration)
-    SUPABASE_URL = os.environ.get('NEXT_PUBLIC_SUPABASE_URL') or os.environ.get('SUPABASE_URL', 'https://cxtlaabuwvuegifiyhaj.supabase.co')
-    SUPABASE_PUBLISHABLE_KEY = os.environ.get('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') or os.environ.get('SUPABASE_KEY', 'sb_publishable_A6wbCqSEpkjB12AJgVpC3Q_I8CQl4on')
-
-    # SQLite Database configuration
+    # PostgreSQL Database configuration (direct Postgres, no Supabase)
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     SQLITE_PATH = os.environ.get('SQLITE_PATH', os.path.join(BASE_DIR, 'attendance.db'))
 
