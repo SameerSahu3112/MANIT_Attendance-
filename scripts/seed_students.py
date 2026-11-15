@@ -46,6 +46,11 @@ def parse_rows():
 def main():
     rows = parse_rows()
     print(f"Parsed {len(rows)} students from PDF")
+    if "--dry-run" in sys.argv:
+        for r in rows[:10]:
+            print(r)
+        print("... (dry run, no DB writes)")
+        return
 
     db = get_connection()
     if not db:
