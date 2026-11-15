@@ -178,6 +178,9 @@ def init_db():
 
     try:
         connection = get_connection()
+        if not connection:
+            print("[DATABASE] Skipping schema init: no database connection.")
+            return False
         cursor = connection.cursor()
         for statement in statements:
             cursor.execute(statement)
