@@ -6,7 +6,5 @@ services:
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 4
     healthCheckPath: /health
     envVars:
-      - key: NETWORK_ONLY
-        value: "false"
       - key: FLASK_DEBUG
         value: "false"
