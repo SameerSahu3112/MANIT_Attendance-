@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config import Config
 from db import get_connection, init_db, parse_datetime
 import wifi_manager
+import cache
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -72,6 +73,10 @@ def restrict_to_classroom_network():
     """Prevent access from outside the configured classroom Wi-Fi."""
     # Health check for hosting platforms (Render, etc.) must always pass.
     if request.path in ("/health", "/healthz"):
+        return None
+    # On cloud hosts (Render) the classroom Wi-Fi concept does not apply.
+    import os as _os
+    if _os.environ.get("RENDER") or _os.environ.get("RENDER_EXTERNAL_URL"):
         return None
     # Let the blocked screen load its app bundle and retrieve safe network diagnostics.
     if (
@@ -344,16 +349,23 @@ def health():
 @app.route("/debug-wifi")
 def debug_wifi():
     """Debug endpoint to check wifi configuration."""
-    config = wifi_manager.load_wifi_config()
+    cached = cache.cache_get("wifi_summary")
+    if cached is None:
+        config = wifi_manager.load_wifi_config()
+        cached = {
+            "wifi_ssid": config.get("wifi_ssid", "MANIT"),
+            "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
+        }
+        cache.cache_set("wifi_summary", cached, ttl=60)
     client_ip = get_real_client_ip()
     allowed, reason = wifi_manager.is_client_allowed(client_ip)
 
     return jsonify({
         "config": {
-            "wifi_ssid": config.get("wifi_ssid", "MANIT"),
+            "wifi_ssid": cached["wifi_ssid"],
         },
         "allowed": allowed,
-        "enforce_wifi_restriction": config.get("enforce_wifi_restriction", True),
+        "enforce_wifi_restriction": cached["enforce_wifi_restriction"],
     })
 
 
