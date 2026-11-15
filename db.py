@@ -83,7 +83,7 @@ def get_connection():
         return PostgreSQLConnection(connection)
     except Exception as e:
         print(f"[DATABASE] Error connecting to PostgreSQL: {e}")
-        raise
+        return None
 
 
 def parse_datetime(value):

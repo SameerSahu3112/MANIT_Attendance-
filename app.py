@@ -286,9 +286,11 @@ def after_request(response):
         'http://localhost:5001',
         'http://127.0.0.1:5001',
         'http://192.168.0.109:5001',
-        'https://ce-94gz.onrender.com'
+        'https://ce-94gz.onrender.com',
+        'https://manit-attendance-94gz.onrender.com',
     ]
-    if origin in allowed_origins:
+    # Also allow any Render preview/production origin.
+    if origin and (origin in allowed_origins or 'onrender.com' in origin):
         response.headers.add('Access-Control-Allow-Origin', origin)
     response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Browser-ID')
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
@@ -345,6 +347,20 @@ def index():
 @app.route("/healthz")
 def health():
     return jsonify({"status": "ok"}), 200
+
+@app.route("/debug-db")
+def debug_db():
+    try:
+        db = get_connection()
+        if not db:
+            return jsonify({"ok": False, "error": "connection failed"}), 503
+        cur = db.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        db.close()
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/debug-wifi")
 def debug_wifi():
