@@ -191,8 +191,16 @@ def init_db():
         print(f"[DATABASE] Error initializing schema: {e}")
         return False
     finally:
-        if 'cursor' in locals(): cursor.close()
-        if 'connection' in locals(): connection.close()
+        if 'cursor' in locals() and cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        if 'connection' in locals() and connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
