@@ -70,6 +70,14 @@ def get_real_client_ip():
 @app.before_request
 def restrict_to_classroom_network():
     """Prevent access from outside the configured classroom Wi-Fi."""
+    # Health check for hosting platforms (Render, etc.) must always pass.
+    if request.path in ("/health", "/healthz"):
+        return None
+    # Disable Wi-Fi restriction on cloud hosts (Render) or when explicitly disabled.
+    import os as _os
+    if (_os.environ.get("RENDER") or _os.environ.get("RENDER_EXTERNAL_URL")
+            or _os.environ.get("NETWORK_ONLY", "").lower() in ("false", "0", "no")):
+        return None
     # Let the blocked screen load its app bundle and retrieve safe network diagnostics.
     if (
         request.path.startswith(("/static/", "/assets/"))
@@ -317,6 +325,11 @@ def index():
     net_info = wifi_manager.get_network_summary()
     print(f"[DEBUG] Index page - enforce_wifi_restriction: {net_info.get('enforce_wifi_restriction')}")
     return render_template("index.html", wifi_info=net_info)
+
+@app.route("/health")
+@app.route("/healthz")
+def health():
+    return jsonify({"status": "ok"}), 200
 
 @app.route("/debug-wifi")
 def debug_wifi():
