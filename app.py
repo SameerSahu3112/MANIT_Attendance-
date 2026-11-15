@@ -305,9 +305,24 @@ def should_serve_react():
 def serve_react_assets(path):
     """Serve static assets from React Vite production build."""
     assets_dir = os.path.join(DIST_DIR, "assets")
-    if os.path.exists(os.path.join(assets_dir, path)):
+    full = os.path.join(assets_dir, path)
+    if os.path.exists(full):
         return send_from_directory(assets_dir, path)
+    # Fallback: search dist root
+    if os.path.exists(os.path.join(DIST_DIR, path)):
+        return send_from_directory(DIST_DIR, path)
     return "Asset not found", 404
+
+@app.route("/debug-dist")
+def debug_dist():
+    import os as _os
+    info = {"DIST_DIR": DIST_DIR, "exists": _os.path.exists(DIST_DIR)}
+    if _os.path.exists(DIST_DIR):
+        info["files"] = _os.listdir(DIST_DIR)
+        assets = _os.path.join(DIST_DIR, "assets")
+        if _os.path.exists(assets):
+            info["assets"] = _os.listdir(assets)
+    return jsonify(info)
 
 # -------------------------------------------------------------
 # Web Page Routes
