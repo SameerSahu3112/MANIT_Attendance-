@@ -17,6 +17,7 @@ from config import Config
 from db import get_connection, init_db, parse_datetime
 import wifi_manager
 import cache
+import student_store
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -29,6 +30,12 @@ def debug():
 # Initialize the SQLite schema during import as Render's Gunicorn command imports app:app.
 init_db()
 
+
+def normalize_scholar_number(value):
+    """Normalize scholar number: strip and uppercase."""
+    if value is None:
+        return ""
+    return str(value).strip().upper()
 
 def password_matches(stored_password, supplied_password):
     """Support hashed passwords and legacy plain demo passwords."""
@@ -242,6 +249,8 @@ def claim_browser_login(user_id, browser_id):
     if len(browser_id) > 64:
         return False
     db = get_connection()
+    if not db:
+        return True
     cursor = db.cursor(dictionary=True)
     try:
         cursor.execute("SELECT browser_id, (signed_in_at < datetime('now', '-2 minutes')) AS expired FROM browser_login_locks WHERE user_id = %s", (user_id,))
@@ -1161,26 +1170,14 @@ def api_professor_register():
 def api_student_login():
     """API endpoint for student authentication."""
     data = request.get_json() or {}
-    identifier = (data.get("identifier") or "").strip()
+    identifier = (data.get("identifier") or data.get("roll_number") or data.get("scholar_number") or "").strip()
     password = data.get("password") or ""
 
     if not identifier or not password:
         return jsonify({"success": False, "message": "Scholar number or email and password are required"}), 400
 
-    db = get_connection()
-    if not db:
-        return jsonify({"success": False, "message": "Database connection failed"}), 503
-
-    norm_scholar = normalize_scholar_number(identifier)
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("""
-        SELECT * FROM users
-        WHERE (scholar_number = %s OR LOWER(email) = %s) AND role = 'student'
-    """, (norm_scholar, identifier.lower()))
-    user = cursor.fetchone()
-    cursor.close()
-    db.close()
-
+    # Use embedded student store (no database required)
+    user = student_store.find_student(identifier)
     if user and password_matches(user.get("password"), password):
         browser_id = request.headers.get("X-Browser-ID", "")
         if not claim_browser_login(user["user_id"], browser_id):
@@ -1234,48 +1231,16 @@ def api_student_register():
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
-    db = get_connection()
-    if not db:
-        return jsonify({"success": False, "message": "Database connection failed"}), 503
-
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("""
-        SELECT user_id, email, scholar_number FROM users
-        WHERE email = %s OR scholar_number = %s
-    """, (email, scholar_number))
-    existing = cursor.fetchone()
-
-    if existing:
-        cursor.close()
-        db.close()
-        dup = "Email" if existing.get("email", "").lower() == email else "Scholar number"
-        return jsonify({"success": False, "message": f"{dup} is already registered"}), 409
-
-    try:
-        roll_number = scholar_number[-3:] if len(scholar_number) >= 3 else scholar_number
-        cursor.execute("""
-            INSERT INTO users (name, email, scholar_number, password, role, roll_number, department, section)
-            VALUES (%s, %s, %s, %s, 'student', %s, %s, %s)
-        """, (
-            name,
-            email,
-            scholar_number,
-            generate_password_hash(password, method="pbkdf2:sha256"),
-            roll_number,
-            department,
-            section
-        ))
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        cursor.close()
-        db.close()
-        if "UNIQUE" in str(e).upper() or "DUPLICATE" in str(e).upper():
-            return jsonify({"success": False, "message": "Email or scholar number is already registered"}), 409
-        return jsonify({"success": False, "message": f"Registration error: {e}"}), 500
-
-    cursor.close()
-    db.close()
+    ok, msg = student_store.add_student(
+        name=name,
+        scholar_number=scholar_number,
+        email=email,
+        department=department,
+        section=section,
+        password=generate_password_hash(password, method="pbkdf2:sha256"),
+    )
+    if not ok:
+        return jsonify({"success": False, "message": msg}), 409
     return jsonify({"success": True, "message": "Registration successful! You can now log in."})
 
 
@@ -1522,6 +1487,8 @@ def api_mark_attendance_manual():
         return jsonify({"success": False, "message": "Session ID and roll number are required"}), 400
 
     db = get_connection()
+    if not db:
+        return True
     cursor = db.cursor(dictionary=True)
     try:
         # 1. Find the student by roll number
