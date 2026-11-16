@@ -16,8 +16,7 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string; code?: string; requires_otp?: boolean }>;
-  verifyStudentOtp: (identifier: string, otp: string) => Promise<{ success: boolean; message?: string }>;
+  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
   registerStudent: (data: {
     name: string;
     roll_number: string;
@@ -74,9 +73,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginStudent = async (identifier: string, password: string) => {
     try {
       const res = await api.post('/api/auth/student/login', { roll_number: identifier, password });
-      if (res.requires_otp) {
-        return { success: false, requires_otp: true, message: res.message };
-      }
       if (res.success && res.user) {
         setUser(res.user);
         return { success: true };
@@ -84,19 +80,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: res.message || 'Login failed' };
     } catch (err: any) {
       return { success: false, message: err.message || 'Login failed', code: err.code };
-    }
-  };
-
-  const verifyStudentOtp = async (identifier: string, otp: string) => {
-    try {
-      const res = await api.post('/api/auth/student/verify-otp', { roll_number: identifier, otp });
-      if (res.success && res.user) {
-        setUser(res.user);
-        return { success: true };
-      }
-      return { success: false, message: res.message || 'Verification failed' };
-    } catch (err: any) {
-      return { success: false, message: err.message || 'Verification failed' };
     }
   };
 
@@ -145,7 +128,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         loading,
         loginStudent,
-        verifyStudentOtp,
         registerStudent,
         loginProfessor,
         registerProfessor,
