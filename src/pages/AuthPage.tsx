@@ -36,7 +36,6 @@ export function AuthPage() {
 
   const departments = [
     'Computer Science & Engineering',
-    'Information Technology',
     'Electronics & Communication Engineering',
     'Electrical Engineering',
     'Mechanical Engineering',
@@ -283,7 +282,7 @@ export function AuthPage() {
             {mode === 'register' && role === 'student' && (
               <SelectField
                 label="Class Section"
-                options={['Section A', 'Section B', 'Section C', 'Section D']}
+                options={['Section A', 'Section B', 'Section C', 'Section D', 'Section E', 'Section F', 'Section G', 'Section H', 'Section I', 'Section J']}
                 value={`Section ${section}`}
                 onChange={(e) => setSection(e.target.value.replace('Section ', '').trim())}
               />
