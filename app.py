@@ -358,6 +358,12 @@ def index():
 def health():
     return jsonify({"status": "ok"}), 200
 
+@app.errorhandler(Exception)
+def handle_exception(e):
+    import traceback
+    traceback.print_exc()
+    return jsonify({"success": False, "message": f"Server error: {str(e)}"}), 500
+
 @app.route("/debug-db")
 def debug_db():
     import os as _os
@@ -1188,7 +1194,8 @@ def api_student_login():
             cursor.execute("SELECT * FROM users WHERE (scholar_number = %s OR LOWER(email) = %s OR roll_number = %s) AND role = 'student'", (identifier, identifier.lower(), identifier))
             user = cursor.fetchone()
             cursor.close()
-        except Exception:
+        except Exception as e:
+            print(f"[LOGIN DB ERROR] {e}")
             user = None
     if user is None:
         user = student_store.find_student(identifier)
