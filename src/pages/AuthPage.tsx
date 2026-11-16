@@ -26,6 +26,7 @@ export function AuthPage() {
   // Form states
   const [name, setName] = useState('');
   const [identifier, setIdentifier] = useState(''); // scholar number or email
+  const [rollNumber, setRollNumber] = useState('');
   const [scholarNumber, setScholarNumber] = useState('');
   const [email, setEmail] = useState('');
   const [department, setDepartment] = useState('Computer Science & Engineering');
@@ -66,7 +67,8 @@ export function AuthPage() {
           // Register student
           const res = await registerStudent({
             name,
-            roll_number: scholarNumber,
+            roll_number: rollNumber,
+            scholar_number: scholarNumber,
             email,
             department,
             section,
@@ -76,7 +78,7 @@ export function AuthPage() {
           if (res.success) {
             setSuccessMsg('Registration successful! Please sign in with your credentials.');
             setMode('login');
-            setIdentifier(scholarNumber);
+            setIdentifier(rollNumber || scholarNumber);
             setPassword('');
           } else {
             setError(res.message || 'Registration failed.');
@@ -212,14 +214,29 @@ export function AuthPage() {
             )}
 
             {mode === 'register' && role === 'student' && (
-              <Field
-                label="Roll Number"
-                placeholder="Roll number"
-                helper="Enter your official MANIT roll number."
-                value={scholarNumber}
-                onChange={(e) => setScholarNumber(e.target.value)}
-                required
-              />
+              <>
+                <Field
+                  label="Roll Number"
+                  placeholder="e.g. 26A001"
+                  helper="Format: 26<section letter><roll> e.g. 26A001. Section must match below."
+                  value={rollNumber}
+                  onChange={(e) => {
+                    const v = e.target.value.toUpperCase();
+                    setRollNumber(v);
+                    // Auto-generate MANIT email from roll number
+                    if (v) setEmail(`${v.toLowerCase()}@stu.manit.ac.in`);
+                  }}
+                  required
+                />
+                <Field
+                  label="Scholar Number"
+                  placeholder="e.g. 26416011101"
+                  helper="Your 11-digit scholar number."
+                  value={scholarNumber}
+                  onChange={(e) => setScholarNumber(e.target.value)}
+                  required
+                />
+              </>
             )}
 
             {role === 'student' ? (

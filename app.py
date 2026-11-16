@@ -1188,13 +1188,25 @@ def api_student_login():
 def api_student_register():
     """API endpoint for student registration."""
     data = request.get_json() or {}
+    import re as _re
     name = (data.get("name") or "").strip()
-    scholar_number = normalize_scholar_number(data.get("scholar_number"))
+    roll_number = (data.get("roll_number") or "").strip().upper()
+    scholar_number = normalize_scholar_number(data.get("scholar_number") or roll_number)
+    # Auto-generate MANIT email from roll number if not provided
     email = (data.get("email") or "").strip().lower()
+    if not email and roll_number:
+        email = f"{roll_number.lower()}@stu.manit.ac.in"
     department = (data.get("department") or "Computer Science & Engineering").strip()
     section = (data.get("section") or "A").strip().upper()
     password = data.get("password") or ""
     confirm_password = data.get("confirm_password") or ""
+
+    # Strict rule: roll number format 26<SECTION><roll> must match selected section
+    m = _re.match(r"^\d{2}([A-Z])\d+$", roll_number)
+    if roll_number and m:
+        roll_section = m.group(1)
+        if roll_section != section:
+            return jsonify({"success": False, "message": f"Roll number section ({roll_section}) does not match selected section ({section})."}), 400
 
     if not name or not scholar_number or not email or not password:
         return jsonify({"success": False, "message": "All fields are required"}), 400
@@ -1212,6 +1224,7 @@ def api_student_register():
         department=department,
         section=section,
         password=generate_password_hash(password, method="pbkdf2:sha256"),
+        roll_number=roll_number,
     )
     if not ok:
         return jsonify({"success": False, "message": msg}), 409

@@ -31,14 +31,14 @@ def _save():
 
 
 def find_student(identifier):
-    """Find a student by scholar number or email."""
+    """Find a student by scholar number, roll number, or email."""
     ident = (identifier or "").strip().lower()
     for s in _load():
         if (str(s.get("scholar_number", "")).lower() == ident
+                or str(s.get("roll_number", "")).lower() == ident
                 or str(s.get("email", "")).lower() == ident):
-            # provide a stable user_id
             s = dict(s)
-            s["user_id"] = s.get("scholar_number")
+            s["user_id"] = s.get("scholar_number") or s.get("roll_number")
             return s
     return None
 
