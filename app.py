@@ -18,6 +18,7 @@ from db import get_connection, init_db, parse_datetime
 import wifi_manager
 import cache
 import student_store
+import professor_store
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -1074,16 +1075,8 @@ def api_professor_login():
     if not email or not password:
         return jsonify({"success": False, "message": "Email and password are required"}), 400
 
-    db = get_connection()
-    if not db:
-        return jsonify({"success": False, "message": "Database connection failed"}), 503
-
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT * FROM users WHERE LOWER(email) = %s AND role = 'professor'", (email,))
-    user = cursor.fetchone()
-    cursor.close()
-    db.close()
-
+    # Use embedded professor store (no database required)
+    user = professor_store.find_professor(email)
     if user and password_matches(user.get("password"), password):
         browser_id = request.headers.get("X-Browser-ID", "")
         if not claim_browser_login(user["user_id"], browser_id):
@@ -1131,34 +1124,15 @@ def api_professor_register():
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
-    db = get_connection()
-    if not db:
-        return jsonify({"success": False, "message": "Database connection error"}), 503
+    ok, prof_code = professor_store.add_professor(
+        name=name,
+        email=email,
+        department=department,
+        password=password,
+    )
+    if not ok:
+        return jsonify({"success": False, "message": prof_code}), 409
 
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT user_id FROM users WHERE LOWER(email) = %s", (email,))
-    existing = cursor.fetchone()
-
-    if existing:
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": "A faculty member with this email is already registered"}), 409
-
-    try:
-        prof_code = generate_professor_id(db)
-        cursor.execute("""
-            INSERT INTO users (name, email, password, role, department, section, professor_id_code)
-            VALUES (%s, %s, %s, 'professor', %s, 'A', %s)
-        """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), department, prof_code))
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": f"Registration failed: {e}"}), 500
-
-    cursor.close()
-    db.close()
     return jsonify({
         "success": True,
         "message": f"Professor registration successful! Assigned Professor ID: {prof_code}. Please log in.",

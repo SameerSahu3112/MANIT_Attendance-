@@ -1,0 +1,11 @@
+[
+  {
+    "user_id": 1,
+    "name": "Professor MANIT",
+    "email": "professor@manit.ac.in",
+    "password": "pbkdf2:sha256:1000000$sVsdiLSMZuM5zG1f$ff3d228fdc02985b39e1b35e06d1a739c7aff82d0ca9e942933d8fc6292f79da",
+    "role": "professor",
+    "department": "Computer Science & Engineering",
+    "professor_id_code": "PROF-MANIT-1"
+  }
+]

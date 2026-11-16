@@ -383,8 +383,8 @@ export function FacultyPage() {
 
               <div>
                 <label className="mb-2 block text-sm font-semibold text-ink">Target Section</label>
-                <div className="grid grid-cols-4 gap-2">
-                  {['A', 'B', 'C', 'D'].map((sec) => (
+                <div className="grid grid-cols-6 gap-2">
+                  {['A', 'B', 'C', 'D', 'E', 'F'].map((sec) => (
                     <button
                       key={sec}
                       type="button"
