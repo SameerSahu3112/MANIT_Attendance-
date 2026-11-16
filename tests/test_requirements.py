@@ -1,3 +1,5 @@
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 """
 Comprehensive verification test for the 6 requirements specified in requirement.md:
 1. Fix Login and Database Errors
