@@ -1063,8 +1063,19 @@ def api_professor_login():
     if not email or not password:
         return jsonify({"success": False, "message": "Email and password are required"}), 400
 
-    # Use embedded professor store (no database required)
-    user = professor_store.find_professor(email)
+    # Try database first (if available), else fall back to JSON store
+    db = get_connection()
+    user = None
+    if not isinstance(db, _NullConnection):
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM users WHERE LOWER(email) = %s AND role = 'professor'", (email,))
+            user = cursor.fetchone()
+            cursor.close()
+        except Exception:
+            user = None
+    if user is None:
+        user = professor_store.find_professor(email)
     if user and password_matches(user.get("password"), password):
         browser_id = request.headers.get("X-Browser-ID", "")
         if not claim_browser_login(user["user_id"], browser_id):
@@ -1112,6 +1123,36 @@ def api_professor_register():
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
+    # Try database first (if available), else fall back to JSON store
+    db = get_connection()
+    if not isinstance(db, _NullConnection):
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("SELECT user_id FROM users WHERE LOWER(email) = %s", (email,))
+            existing = cursor.fetchone()
+            if existing:
+                cursor.close()
+                db.close()
+                return jsonify({"success": False, "message": "A faculty member with this email is already registered"}), 409
+            import uuid
+            prof_code = f"PROF-MANIT-{uuid.uuid4().hex[:6].upper()}"
+            cursor.execute("""
+                INSERT INTO users (name, email, password, role, department, section, professor_id_code)
+                VALUES (%s, %s, %s, 'professor', %s, 'A', %s)
+            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), department, prof_code))
+            db.commit()
+            cursor.close()
+            db.close()
+            return jsonify({
+                "success": True,
+                "message": f"Professor registration successful! Assigned Professor ID: {prof_code}. Please log in.",
+                "professor_id_code": prof_code
+            })
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
     ok, prof_code = professor_store.add_professor(
         name=name,
         email=email,
@@ -1138,8 +1179,19 @@ def api_student_login():
     if not identifier or not password:
         return jsonify({"success": False, "message": "Scholar number or email and password are required"}), 400
 
-    # Use embedded student store (no database required)
-    user = student_store.find_student(identifier)
+    # Try database first (if available), else fall back to JSON store
+    db = get_connection()
+    user = None
+    if not isinstance(db, _NullConnection):
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM users WHERE (scholar_number = %s OR LOWER(email) = %s OR roll_number = %s) AND role = 'student'", (identifier, identifier.lower(), identifier))
+            user = cursor.fetchone()
+            cursor.close()
+        except Exception:
+            user = None
+    if user is None:
+        user = student_store.find_student(identifier)
     if user and password_matches(user.get("password"), password):
         browser_id = request.headers.get("X-Browser-ID", "")
         if not claim_browser_login(user["user_id"], browser_id):
@@ -1205,6 +1257,31 @@ def api_student_register():
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
+    # Try database first (if available), else fall back to JSON store
+    db = get_connection()
+    if not isinstance(db, _NullConnection):
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("SELECT user_id FROM users WHERE email = %s OR scholar_number = %s", (email, scholar_number))
+            existing = cursor.fetchone()
+            if existing:
+                cursor.close()
+                db.close()
+                return jsonify({"success": False, "message": "Email or scholar number is already registered"}), 409
+            cursor.execute("""
+                INSERT INTO users (name, email, password, role, roll_number, scholar_number, department, section)
+                VALUES (%s, %s, %s, 'student', %s, %s, %s, %s)
+            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), roll_number, scholar_number, department, section))
+            db.commit()
+            cursor.close()
+            db.close()
+            return jsonify({"success": True, "message": "Registration successful! You can now log in."})
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            # fall through to JSON store
     ok, msg = student_store.add_student(
         name=name,
         scholar_number=scholar_number,
