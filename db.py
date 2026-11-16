@@ -69,13 +69,13 @@ class PostgreSQLConnection:
 
 
 def get_connection():
-    """Open connection to Supabase PostgreSQL database."""
+    """Open connection to PostgreSQL database."""
     db_url = os.environ.get('DATABASE_URL')
     if not db_url:
-        raise RuntimeError("DATABASE_URL not found in .env. Please add your Supabase connection string.")
+        raise RuntimeError("DATABASE_URL not found. Please set your PostgreSQL connection string.")
 
     try:
-        # Supabase connection via pooler requires sslmode='require'
+        # PostgreSQL requires sslmode='require' for hosted databases
         connection = psycopg2.connect(
             db_url,
             sslmode='require'
@@ -185,7 +185,7 @@ def init_db():
         for statement in statements:
             cursor.execute(statement)
         connection.commit()
-        print("[DATABASE] Supabase PostgreSQL schema initialized.")
+        print("[DATABASE] PostgreSQL schema initialized.")
         return True
     except Exception as e:
         print(f"[DATABASE] Error initializing schema: {e}")
