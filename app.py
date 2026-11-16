@@ -1153,6 +1153,41 @@ def api_student_login():
     # Use embedded student store (no database required)
     user = student_store.find_student(identifier)
     if user and password_matches(user.get("password"), password):
+        # First-login OTP verification
+        if not user.get("verified", False):
+            import random, smtplib
+            from email.message import EmailMessage
+            code = f"{random.randint(100000, 999999)}"
+            cache.cache_set(f"otp:{user.get('scholar_number')}", code, ttl=300)
+            # send email (best-effort)
+            smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+            smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+            smtp_user = os.environ.get("SMTP_USER", "")
+            smtp_pass = os.environ.get("SMTP_PASS", "")
+            sent = False
+            if smtp_user and smtp_pass:
+                try:
+                    msg = EmailMessage()
+                    msg["Subject"] = "MANIT Attendance - Verification Code"
+                    msg["From"] = smtp_user
+                    msg["To"] = user.get("email")
+                    msg.set_content(f"Your verification code is: {code}\\nIt expires in 5 minutes.")
+                    with smtplib.SMTP(smtp_host, smtp_port) as server:
+                        server.starttls()
+                        server.login(smtp_user, smtp_pass)
+                        server.send_message(msg)
+                    sent = True
+                except Exception as e:
+                    print(f"[OTP] email send failed: {e}")
+            if not sent:
+                # Dev fallback: print code to console
+                print(f"[OTP] Verification code for {user.get('scholar_number')}: {code}")
+            return jsonify({
+                "success": False,
+                "requires_otp": True,
+                "message": f"Verification code sent to {user.get('email')}. Enter it to continue.",
+            }), 200
+
         browser_id = request.headers.get("X-Browser-ID", "")
         if not claim_browser_login(user["user_id"], browser_id):
             return jsonify({"success": False, "code": "BROWSER_ALREADY_ACTIVE", "message": "This account is already signed in from another browser. Sign out there before continuing."}), 409
@@ -1183,6 +1218,60 @@ def api_student_login():
 
     return jsonify({"success": False, "message": "Invalid scholar number or password"}), 401
 
+
+@app.route("/api/auth/student/verify-otp", methods=["POST"])
+def api_student_verify_otp():
+    """Verify the OTP sent to the student's email on first login."""
+    data = request.get_json() or {}
+    identifier = (data.get("identifier") or data.get("roll_number") or data.get("scholar_number") or "").strip()
+    otp = (data.get("otp") or "").strip()
+
+    if not identifier or not otp:
+        return jsonify({"success": False, "message": "Identifier and OTP are required"}), 400
+
+    user = student_store.find_student(identifier)
+    if not user:
+        return jsonify({"success": False, "message": "User not found"}), 404
+
+    scholar = user.get("scholar_number")
+    stored = cache.cache_get(f"otp:{scholar}")
+    if stored is None:
+        return jsonify({"success": False, "message": "OTP expired or not requested. Please log in again."}), 400
+    if str(stored) != str(otp):
+        return jsonify({"success": False, "message": "Invalid OTP code."}), 400
+
+    # mark verified
+    student_store.set_verified(scholar, True)
+    cache.cache_delete(f"otp:{scholar}")
+
+    # now complete login
+    browser_id = request.headers.get("X-Browser-ID", "")
+    if not claim_browser_login(user["user_id"], browser_id):
+        return jsonify({"success": False, "code": "BROWSER_ALREADY_ACTIVE", "message": "This account is already signed in from another browser."}), 409
+    session.clear()
+    session["user_id"] = user["user_id"]
+    session["name"] = user["name"]
+    session["role"] = "student"
+    session["email"] = user["email"]
+    session["roll_number"] = user.get("roll_number")
+    session["scholar_number"] = user.get("scholar_number")
+    session["department"] = user.get("department", "Computer Science & Engineering")
+    session["section"] = user.get("section", "A")
+    session["browser_id"] = browser_id
+    return jsonify({
+        "success": True,
+        "message": "Verification successful",
+        "user": {
+            "user_id": user["user_id"],
+            "name": user["name"],
+            "email": user["email"],
+            "scholar_number": user.get("scholar_number"),
+            "roll_number": user.get("roll_number"),
+            "department": session["department"],
+            "section": session["section"],
+            "role": "student"
+        }
+    })
 
 @app.route("/api/auth/student/register", methods=["POST"])
 def api_student_register():

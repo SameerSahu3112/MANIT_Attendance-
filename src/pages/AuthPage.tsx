@@ -10,7 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 export function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { loginStudent, registerStudent, loginProfessor, registerProfessor } = useAuth();
+  const { loginStudent, registerStudent, loginProfessor, registerProfessor, verifyStudentOtp } = useAuth();
 
   // Determine initial role and mode based on current URL path
   const isRegisterInitial = location.pathname.includes('register');
@@ -33,6 +33,9 @@ export function AuthPage() {
   const [section, setSection] = useState('A');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [otpMode, setOtpMode] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [otpIdentifier, setOtpIdentifier] = useState('');
 
   const departments = [
     'Computer Science & Engineering',
@@ -54,13 +57,28 @@ export function AuthPage() {
     try {
       if (role === 'student') {
         if (mode === 'login') {
-          const res = await loginStudent(identifier, password);
-          if (res.success) {
-            navigate('/student');
-          } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
-            navigate('/browser-restricted', { state: { message: res.message } });
+          if (otpMode) {
+            const res = await verifyStudentOtp(otpIdentifier || identifier, otp);
+            if (res.success) {
+              setOtpMode(false);
+              setOtp('');
+              navigate('/student');
+            } else {
+              setError(res.message || 'Verification failed.');
+            }
           } else {
-            setError(res.message || 'Login failed. Please check your credentials.');
+            const res = await loginStudent(identifier, password);
+            if (res.success) {
+              navigate('/student');
+            } else if (res.requires_otp) {
+              setOtpMode(true);
+              setOtpIdentifier(identifier);
+              setSuccessMsg(res.message || 'OTP sent. Enter the code.');
+            } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
+              navigate('/browser-restricted', { state: { message: res.message } });
+            } else {
+              setError(res.message || 'Login failed. Please check your credentials.');
+            }
           }
         } else {
           // Register student
@@ -296,6 +314,16 @@ export function AuthPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
             />
+
+            {mode === 'login' && otpMode && (
+              <Field
+                label="Verification Code (OTP)"
+                placeholder="6-digit code sent to your email"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                required
+              />
+            )}
 
             {mode === 'register' && (
               <Field

@@ -39,8 +39,25 @@ def find_student(identifier):
                 or str(s.get("email", "")).lower() == ident):
             s = dict(s)
             s["user_id"] = s.get("scholar_number") or s.get("roll_number")
+            if "verified" not in s:
+                s["verified"] = False
             return s
     return None
+
+
+def set_verified(identifier, value=True):
+    """Mark a student as verified."""
+    ident = (identifier or "").strip().lower()
+    with _lock:
+        students = _load()
+        for s in students:
+            if (str(s.get("scholar_number", "")).lower() == ident
+                    or str(s.get("roll_number", "")).lower() == ident
+                    or str(s.get("email", "")).lower() == ident):
+                s["verified"] = value
+                _save()
+                return True
+    return False
 
 
 def add_student(name, scholar_number, email, department, section, password, roll_number=None):
@@ -63,6 +80,7 @@ def add_student(name, scholar_number, email, department, section, password, roll
             "section": section,
             "password": password,
             "role": "student",
+            "verified": False,
         })
         _students = students
         _save()
