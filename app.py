@@ -14,7 +14,7 @@ import qrcode
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import Config
-from db import get_connection, init_db, parse_datetime
+from db import get_connection, init_db, parse_datetime, _NullConnection
 import wifi_manager
 import cache
 import student_store
