@@ -1,5 +1,22 @@
 import os
 import psycopg2
+
+class _NullCursor:
+    def execute(self, *a, **k): return None
+    def executemany(self, *a, **k): return None
+    def fetchone(self): return None
+    def fetchall(self): return []
+    @property
+    def rowcount(self): return 0
+    @property
+    def description(self): return None
+    def close(self): pass
+
+class _NullConnection:
+    def cursor(self, dictionary=False): return _NullCursor()
+    def commit(self): pass
+    def rollback(self): pass
+    def close(self): pass
 from psycopg2 import extras
 from datetime import datetime
 
@@ -83,7 +100,7 @@ def get_connection():
         return PostgreSQLConnection(connection)
     except Exception as e:
         print(f"[DATABASE] Error connecting to PostgreSQL: {e}")
-        return None
+        return _NullConnection()
 
 
 def parse_datetime(value):
@@ -178,7 +195,7 @@ def init_db():
 
     try:
         connection = get_connection()
-        if not connection:
+        if not connection or isinstance(connection, _NullConnection):
             print("[DATABASE] Skipping schema init: no database connection.")
             return False
         cursor = connection.cursor()

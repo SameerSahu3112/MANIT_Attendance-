@@ -45,6 +45,20 @@ def find_student(identifier):
     return None
 
 
+def update_password(identifier, new_password):
+    """Update a student's password."""
+    ident = (identifier or "").strip().lower()
+    with _lock:
+        students = _load()
+        for s in students:
+            if (str(s.get("scholar_number", "")).lower() == ident
+                    or str(s.get("roll_number", "")).lower() == ident
+                    or str(s.get("email", "")).lower() == ident):
+                s["password"] = new_password
+                _save()
+                return True
+    return False
+
 def set_verified(identifier, value=True):
     """Mark a student as verified."""
     ident = (identifier or "").strip().lower()

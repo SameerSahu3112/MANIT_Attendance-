@@ -778,23 +778,11 @@ def change_password():
     if new_password != confirm_password:
         return render_template("change_password.html", error="Passwords do not match.", success=None), 400
 
-    db = get_connection()
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT password FROM users WHERE user_id = %s", (session["user_id"],))
-    user = cursor.fetchone()
-
-    if not user or not password_matches(user["password"], current_password):
-        cursor.close()
-        db.close()
+    user = student_store.find_student(session["user_id"])
+    if not user or not password_matches(user.get("password"), current_password):
         return render_template("change_password.html", error="Current password is incorrect.", success=None), 400
 
-    cursor.execute(
-        "UPDATE users SET password = %s WHERE user_id = %s",
-        (generate_password_hash(new_password, method="pbkdf2:sha256"), session["user_id"])
-    )
-    db.commit()
-    cursor.close()
-    db.close()
+    student_store.update_password(session["user_id"], generate_password_hash(new_password, method="pbkdf2:sha256"))
 
     return render_template("change_password.html", error=None, success="Password updated successfully.")
 
@@ -1248,23 +1236,11 @@ def api_change_password():
     if confirm_password and new_password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
-    db = get_connection()
-    cursor = db.cursor(dictionary=True)
-    cursor.execute("SELECT password FROM users WHERE user_id = %s", (user_id,))
-    user = cursor.fetchone()
-
-    if not user or not password_matches(user["password"], current_password):
-        cursor.close()
-        db.close()
+    user = student_store.find_student(user_id)
+    if not user or not password_matches(user.get("password"), current_password):
         return jsonify({"success": False, "message": "Current password is incorrect"}), 400
 
-    cursor.execute(
-        "UPDATE users SET password = %s WHERE user_id = %s",
-        (generate_password_hash(new_password, method="pbkdf2:sha256"), user_id)
-    )
-    db.commit()
-    cursor.close()
-    db.close()
+    student_store.update_password(user_id, generate_password_hash(new_password, method="pbkdf2:sha256"))
     return jsonify({"success": True, "message": "Password updated successfully"})
 
 
@@ -1276,6 +1252,8 @@ def api_student_dashboard():
         return jsonify({"success": False, "message": "Student authentication required"}), 401
 
     db = get_connection()
+    if not db:
+        return jsonify({"success": True, "subjects": [], "message": "Database not configured."}), 200
     cursor = db.cursor(dictionary=True)
 
     query = """
