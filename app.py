@@ -1192,10 +1192,10 @@ def api_student_register():
     name = (data.get("name") or "").strip()
     roll_number = (data.get("roll_number") or "").strip().upper()
     scholar_number = normalize_scholar_number(data.get("scholar_number") or roll_number)
-    # Auto-generate MANIT email from roll number if not provided
+    # Auto-generate MANIT email from scholar number if not provided
     email = (data.get("email") or "").strip().lower()
-    if not email and roll_number:
-        email = f"{roll_number.lower()}@stu.manit.ac.in"
+    if not email and scholar_number:
+        email = f"{scholar_number.lower()}@stu.manit.ac.in"
     department = (data.get("department") or "Computer Science & Engineering").strip()
     section = (data.get("section") or "A").strip().upper()
     password = data.get("password") or ""

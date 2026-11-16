@@ -223,8 +223,6 @@ export function AuthPage() {
                   onChange={(e) => {
                     const v = e.target.value.toUpperCase();
                     setRollNumber(v);
-                    // Auto-generate MANIT email from roll number
-                    if (v) setEmail(`${v.toLowerCase()}@stu.manit.ac.in`);
                   }}
                   required
                 />
@@ -233,7 +231,11 @@ export function AuthPage() {
                   placeholder="e.g. 26416011101"
                   helper="Your 11-digit scholar number."
                   value={scholarNumber}
-                  onChange={(e) => setScholarNumber(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setScholarNumber(v);
+                    if (v) setEmail(`${v.toLowerCase()}@stu.manit.ac.in`);
+                  }}
                   required
                 />
               </>

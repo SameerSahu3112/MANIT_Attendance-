@@ -61,7 +61,7 @@ def main():
     inserted = 0
     skipped = 0
     for roll, name, scholar, program, section in rows:
-        email = f"{roll.lower() if roll else scholar}@stu.manit.ac.in"
+        email = f"{scholar.lower()}@stu.manit.ac.in"
         password = scholar if DEFAULT_PASSWORD_MODE == "scholar" else "Manit@2026"
         pw_hash = generate_password_hash(password, method="pbkdf2:sha256:10000")
         roll_number = roll if roll else (scholar[-3:] if len(scholar) >= 3 else scholar)
