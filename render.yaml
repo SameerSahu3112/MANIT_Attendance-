@@ -6,5 +6,9 @@ services:
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 4
     healthCheckPath: /health
     envVars:
+      - key: DATABASE_URL
+        value: "postgresql://manit_db_user:wQHDWpm1zCZMvtSSrIjnYpxbH9fGMkrI@dpg-dbtjcch42hec738qv8l0-a/manit_db"
+      - key: NETWORK_ONLY
+        value: "false"
       - key: FLASK_DEBUG
         value: "false"
