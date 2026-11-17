@@ -368,12 +368,15 @@ export function FacultyPage() {
                     onChange={(e) => setSelectedSubjectId(e.target.value)}
                     className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
                   >
-                    {subjects.map((sub) => (
+                    {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
                       <option key={sub.subject_id} value={sub.subject_id}>
                         {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5}{sub.section ? ` · Sec ${sub.section}` : ''})
                       </option>
                     ))}
                   </select>
+                  {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length === 0 && (
+                    <p className="mt-2 text-xs text-muted">No courses registered for Section {selectedSection}. Click &quot;Manage Subjects&quot; to add one.</p>
+                  )}
                 ) : (
                   <div className="rounded-xl border border-line bg-soft p-4 text-sm text-muted">
                     No subjects registered yet. Click &quot;Manage Subjects&quot; to add your courses.
@@ -812,8 +815,8 @@ export function FacultyPage() {
             <div className="mt-5">
               <div className="text-xs font-bold uppercase tracking-wider text-muted">Your Courses</div>
               <div className="mt-2 divide-y divide-line rounded-xl border border-line">
-                {subjects.length > 0 ? (
-                  subjects.map((sub) => (
+                {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length > 0 ? (
+                  subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
                     <div key={sub.subject_id} className="flex items-center justify-between p-3 text-sm">
                       <div>
                         <span className="font-mono font-bold text-brand">{sub.subject_code}</span> &bull;{' '}
