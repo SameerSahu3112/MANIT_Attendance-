@@ -408,6 +408,28 @@ def debug_students():
         info["json_error"] = str(e)
     return jsonify(info)
 
+@app.route("/debug-users")
+def debug_users():
+    info = {}
+    db = get_connection()
+    if not isinstance(db, _NullConnection):
+        try:
+            cur = db.cursor(dictionary=True)
+            cur.execute("SELECT user_id, name, email, role FROM users")
+            info["db_users"] = cur.fetchall()
+            cur.close()
+        except Exception as e:
+            info["db_error"] = str(e)
+    else:
+        info["db"] = "null connection"
+    import json as _j, os as _o
+    try:
+        with open(os.path.join(_o.path.dirname(_o.path.abspath(__file__)), "data", "professors.json")) as f:
+            info["json_professors"] = _j.load(f)
+    except Exception as e:
+        info["json_error"] = str(e)
+    return jsonify(info)
+
 @app.route("/debug-subjects")
 def debug_subjects():
     import json as _j, os as _o
