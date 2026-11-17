@@ -8,6 +8,8 @@ services:
     envVars:
       - key: DATABASE_URL
         value: "postgresql://manit_db_user:wQHDWpm1zCZMvtSSrIjnYpxbH9fGMkrI@dpg-dbtjcch42hec738qv8l0-a/manit_db"
+      - key: REDIS_URL
+        value: "redis://red-dbtj8u0n74is73co0em0:6379"
       - key: NETWORK_ONLY
         value: "false"
       - key: FLASK_DEBUG
