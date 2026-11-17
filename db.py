@@ -111,7 +111,8 @@ def parse_datetime(value):
     if value is None:
         return None
     if isinstance(value, datetime):
-        return value
+        # Strip tzinfo to keep comparisons offset-naive (matches datetime.now())
+        return value.replace(tzinfo=None)
     text = str(value).strip()
     for fmt in (
         "%Y-%m-%d %H:%M:%S",
