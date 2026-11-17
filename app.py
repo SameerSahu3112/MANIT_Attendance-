@@ -1916,6 +1916,8 @@ def api_session_attendees(session_id):
         return jsonify({"success": False, "message": error}), 403
 
     db = get_connection()
+    if isinstance(db, _NullConnection):
+        return jsonify({"success": False, "message": "Database unavailable"}), 503
     cursor = db.cursor(dictionary=True)
 
     cursor.execute("SELECT * FROM sessions WHERE session_id = %s", (session_id,))
