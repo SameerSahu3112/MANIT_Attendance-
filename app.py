@@ -1978,15 +1978,8 @@ def api_session_attendees(session_id):
     """, (session_section,))
     all_students = cursor.fetchall()
 
-    # If no students are in this section yet, fall back to all students
-    if not all_students:
-        cursor.execute("""
-            SELECT user_id, name, roll_number, scholar_number, email, section, department
-            FROM users
-            WHERE role = 'student'
-            ORDER BY roll_number ASC
-        """)
-        all_students = cursor.fetchall()
+    # Do not fall back to all students — only show the selected section's roster
+    # (prevents cross-section leakage)
 
     students_result = []
     present_count = 0
