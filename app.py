@@ -378,6 +378,28 @@ def debug_db():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "host": url.split("@")[-1].split("/")[0] if "@" in url else "n/a"}), 500
 
+@app.route("/debug-subjects")
+def debug_subjects():
+    import json as _j, os as _o
+    info = {}
+    db = get_connection()
+    if not isinstance(db, _NullConnection):
+        try:
+            cur = db.cursor(dictionary=True)
+            cur.execute("SELECT * FROM subjects")
+            info["db_subjects"] = cur.fetchall()
+            cur.close()
+        except Exception as e:
+            info["db_error"] = str(e)
+    else:
+        info["db"] = "null connection"
+    try:
+        with open(os.path.join(_o.path.dirname(_o.path.abspath(__file__)), "data", "subjects.json")) as f:
+            info["json_subjects"] = _j.load(f)
+    except Exception as e:
+        info["json_error"] = str(e)
+    return jsonify(info)
+
 @app.route("/debug-wifi")
 def debug_wifi():
     """Debug endpoint to check wifi configuration."""
