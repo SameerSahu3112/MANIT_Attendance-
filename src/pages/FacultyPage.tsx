@@ -104,7 +104,8 @@ export function FacultyPage() {
         setSubjects(data.subjects || []);
         if (data.subjects && data.subjects.length > 0) {
           setSelectedSubjectId(data.subjects[0].subject_id);
-          if (data.subjects[0].section) setSelectedSection(data.subjects[0].section);
+          // Keep the user's selected section; only default if none chosen
+          if (!selectedSection && data.subjects[0].section) setSelectedSection(data.subjects[0].section);
         }
         if (data.professor_id_code) {
           setProfessorIdCode(data.professor_id_code);
