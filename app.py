@@ -1558,11 +1558,13 @@ def api_history():
     if session.get("role") != "professor" or not session.get("user_id"):
         return jsonify({"success": False, "message": "Professor authentication required"}), 403
     db = get_connection()
+    if isinstance(db, _NullConnection):
+        return jsonify({"success": True, "sessions": [], "total_sessions": 0, "total_students": 0}), 200
     cursor = db.cursor(dictionary=True)
 
     cursor.execute("SELECT COUNT(*) as total FROM users WHERE role = 'student'")
     total_students_row = cursor.fetchone()
-    total_students = total_students_row["total"] if total_students_row else 1
+    total_students = (total_students_row.get("total") if isinstance(total_students_row, dict) else (total_students_row[0] if total_students_row else 0)) or 1
 
     cursor.execute("""
         SELECT s.session_id, s.session_code, s.created_at, s.expires_at,
