@@ -2098,10 +2098,11 @@ def api_subjects():
                     WHERE professor_id = %s
                     ORDER BY subject_code ASC
                 """, (prof_id,))
-                subjects = cursor.fetchall()
+                subjects = cursor.fetchall() or []
                 cursor.close()
                 db.close()
-                return jsonify({"success": True, "subjects": subjects})
+                if subjects:
+                    return jsonify({"success": True, "subjects": subjects})
             except Exception:
                 pass
         # Fallback to JSON store
