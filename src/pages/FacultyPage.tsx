@@ -818,8 +818,8 @@ export function FacultyPage() {
             <div className="mt-5">
               <div className="text-xs font-bold uppercase tracking-wider text-muted">Your Courses</div>
               <div className="mt-2 divide-y divide-line rounded-xl border border-line">
-                {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length > 0 ? (
-                  subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
+                {subjects.length > 0 ? (
+                  subjects.map((sub) => (
                     <div key={sub.subject_id} className="flex items-center justify-between p-3 text-sm">
                       <div>
                         <span className="font-mono font-bold text-brand">{sub.subject_code}</span> &bull;{' '}
