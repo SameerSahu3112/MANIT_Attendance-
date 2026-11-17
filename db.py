@@ -40,9 +40,13 @@ class PostgreSQLCursor:
     def _row(self, row):
         if row is None:
             return None
-        if self._dictionary and isinstance(row, tuple):
-            if self._cursor.description:
-                return dict(zip((column[0] for column in self._cursor.description), row))
+        if not self._dictionary:
+            return row
+        # Always convert to a plain dict so JSON serialization is consistent
+        if isinstance(row, dict):
+            return dict(row)
+        if self._cursor.description:
+            return dict(zip((column[0] for column in self._cursor.description), row))
         return row
 
     def fetchone(self):
