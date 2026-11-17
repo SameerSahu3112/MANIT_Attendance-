@@ -82,10 +82,6 @@ def restrict_to_classroom_network():
     # Health check for hosting platforms (Render, etc.) must always pass.
     if request.path in ("/health", "/healthz"):
         return None
-    # On cloud hosts (Render) the classroom Wi-Fi concept does not apply.
-    import os as _os
-    if _os.environ.get("RENDER") or _os.environ.get("RENDER_EXTERNAL_URL"):
-        return None
     # Let the blocked screen load its app bundle and retrieve safe network diagnostics.
     if (
         request.path.startswith(("/static/", "/assets/"))
