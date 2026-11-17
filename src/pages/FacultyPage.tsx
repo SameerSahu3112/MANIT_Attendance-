@@ -363,20 +363,22 @@ export function FacultyPage() {
               <div>
                 <label className="mb-2 block text-sm font-semibold text-ink">Select Course / Subject</label>
                 {subjects.length > 0 ? (
-                  <select
-                    value={selectedSubjectId}
-                    onChange={(e) => setSelectedSubjectId(e.target.value)}
-                    className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
-                  >
-                    {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
-                      <option key={sub.subject_id} value={sub.subject_id}>
-                        {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5}{sub.section ? ` · Sec ${sub.section}` : ''})
-                      </option>
-                    ))}
-                  </select>
-                  {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length === 0 && (
-                    <p className="mt-2 text-xs text-muted">No courses registered for Section {selectedSection}. Click &quot;Manage Subjects&quot; to add one.</p>
-                  )}
+                  <>
+                    <select
+                      value={selectedSubjectId}
+                      onChange={(e) => setSelectedSubjectId(e.target.value)}
+                      className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
+                    >
+                      {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
+                        <option key={sub.subject_id} value={sub.subject_id}>
+                          {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5}{sub.section ? ` · Sec ${sub.section}` : ''})
+                        </option>
+                      ))}
+                    </select>
+                    {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length === 0 && (
+                      <p className="mt-2 text-xs text-muted">No courses registered for Section {selectedSection}. Click &quot;Manage Subjects&quot; to add one.</p>
+                    )}
+                  </>
                 ) : (
                   <div className="rounded-xl border border-line bg-soft p-4 text-sm text-muted">
                     No subjects registered yet. Click &quot;Manage Subjects&quot; to add your courses.
