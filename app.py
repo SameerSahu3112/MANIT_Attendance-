@@ -359,7 +359,8 @@ def health():
 def handle_exception(e):
     import traceback
     traceback.print_exc()
-    return jsonify({"success": False, "message": f"Server error: {str(e)}"}), 500
+    code = getattr(e, "code", 500)
+    return jsonify({"success": False, "message": f"Server error: {str(e)}", "path": request.path, "method": request.method}), code
 
 @app.route("/debug-db")
 def debug_db():
@@ -2057,28 +2058,33 @@ def api_students_list():
         return jsonify({"success": False, "message": "Professor login required."}), 403
 
     db = get_connection()
-    cursor = db.cursor(dictionary=True)
-
-    cursor.execute("""
-        SELECT u.user_id, u.name, u.email, u.scholar_number, u.roll_number, u.department,
-               COUNT(DISTINCT a.log_id) as total_attended,
-               (SELECT COUNT(DISTINCT session_id) FROM sessions) as total_sessions
-        FROM users u
-        LEFT JOIN attendance_logs a ON u.user_id = a.student_id AND a.status = 'Present'
-        WHERE u.role = 'student'
-        GROUP BY u.user_id
-        ORDER BY u.roll_number ASC
-    """)
-    students = cursor.fetchall()
+    if isinstance(db, _NullConnection):
+        return jsonify({"success": True, "students": []}), 200
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT u.user_id, u.name, u.email, u.scholar_number, u.roll_number, u.department,
+                   COUNT(DISTINCT a.log_id) as total_attended,
+                   (SELECT COUNT(DISTINCT session_id) FROM sessions) as total_sessions
+            FROM users u
+            LEFT JOIN attendance_logs a ON u.user_id = a.student_id AND a.status = 'Present'
+            WHERE u.role = 'student'
+            GROUP BY u.user_id
+            ORDER BY u.roll_number ASC
+        """)
+        students = cursor.fetchall() or []
+        cursor.close()
+        db.close()
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
 
     for s in students:
+        if not isinstance(s, dict):
+            continue
         held = s.get("total_sessions") or 0
         att = s.get("total_attended") or 0
         s["percentage"] = round((att / held * 100), 1) if held > 0 else 100.0
         s["eligible"] = (s["percentage"] >= 75.0)
-
-    cursor.close()
-    db.close()
 
     return jsonify({"success": True, "students": students})
 
