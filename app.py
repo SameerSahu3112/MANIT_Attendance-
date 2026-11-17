@@ -380,6 +380,34 @@ def debug_db():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "host": url.split("@")[-1].split("/")[0] if "@" in url else "n/a"}), 500
 
+@app.route("/debug-students")
+def debug_students():
+    import json as _j, os as _o
+    info = {}
+    db = get_connection()
+    if not isinstance(db, _NullConnection):
+        try:
+            cur = db.cursor(dictionary=True)
+            cur.execute("SELECT user_id, name, section, role FROM users WHERE role='student' LIMIT 5")
+            info["db_students_sample"] = cur.fetchall()
+            cur.execute("SELECT COUNT(*) as c FROM users WHERE role='student'")
+            r = cur.fetchone()
+            info["db_student_count"] = (r.get("c") if isinstance(r, dict) else (r[0] if r else 0))
+            cur.close()
+        except Exception as e:
+            info["db_error"] = str(e)
+    else:
+        info["db"] = "null connection"
+    try:
+        with open(os.path.join(_o.path.dirname(_o.path.abspath(__file__)), "data", "students.json")) as f:
+            data = _j.load(f)
+        from collections import Counter
+        info["json_student_count"] = len(data)
+        info["json_sections"] = dict(Counter(s.get("section") for s in data))
+    except Exception as e:
+        info["json_error"] = str(e)
+    return jsonify(info)
+
 @app.route("/debug-subjects")
 def debug_subjects():
     import json as _j, os as _o
@@ -1976,10 +2004,28 @@ def api_session_attendees(session_id):
         WHERE role = 'student' AND UPPER(section) = %s
         ORDER BY roll_number ASC
     """, (session_section,))
-    all_students = cursor.fetchall()
+    all_students = cursor.fetchall() or []
 
-    # Do not fall back to all students — only show the selected section's roster
-    # (prevents cross-section leakage)
+    # Fallback to JSON store if DB has no students for this section
+    if not all_students:
+        import json as _j, os as _o
+        try:
+            with open(os.path.join(_o.path.dirname(_o.path.abspath(__file__)), "data", "students.json")) as f:
+                data = _j.load(f)
+            for s in data:
+                if str(s.get("section", "")).upper() != session_section:
+                    continue
+                all_students.append({
+                    "user_id": s.get("scholar_number"),
+                    "name": s.get("name"),
+                    "roll_number": s.get("roll_number"),
+                    "scholar_number": s.get("scholar_number"),
+                    "email": s.get("email"),
+                    "section": s.get("section"),
+                    "department": s.get("department"),
+                })
+        except Exception:
+            pass
 
     students_result = []
     present_count = 0
