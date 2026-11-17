@@ -19,6 +19,7 @@ import wifi_manager
 import cache
 import student_store
 import professor_store
+import subjects_store
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -2041,18 +2042,26 @@ def api_subjects():
 
     prof_id = session["user_id"]
     db = get_connection()
-    cursor = db.cursor(dictionary=True)
+    use_db = not isinstance(db, _NullConnection)
 
     if request.method == "GET":
-        cursor.execute("""
-            SELECT subject_id, subject_code, subject_name, semester, section
-            FROM subjects
-            WHERE professor_id = %s
-            ORDER BY subject_code ASC
-        """, (prof_id,))
-        subjects = cursor.fetchall()
-        cursor.close()
-        db.close()
+        if use_db:
+            try:
+                cursor = db.cursor(dictionary=True)
+                cursor.execute("""
+                    SELECT subject_id, subject_code, subject_name, semester, section
+                    FROM subjects
+                    WHERE professor_id = %s
+                    ORDER BY subject_code ASC
+                """, (prof_id,))
+                subjects = cursor.fetchall()
+                cursor.close()
+                db.close()
+                return jsonify({"success": True, "subjects": subjects})
+            except Exception:
+                pass
+        # Fallback to JSON store
+        subjects = subjects_store.list_subjects(prof_id)
         return jsonify({"success": True, "subjects": subjects})
 
     # POST: Create new subject
@@ -2063,34 +2072,38 @@ def api_subjects():
     section = (data.get("section") or "A").strip().upper()
 
     if not subject_code or not subject_name:
-        cursor.close()
-        db.close()
         return jsonify({"success": False, "message": "Subject code and name are required"}), 400
 
-    # Check for duplicate code and section within same professor
-    cursor.execute("""
-        SELECT subject_id FROM subjects
-        WHERE professor_id = %s AND subject_code = %s AND section = %s
-    """, (prof_id, subject_code, section))
-    if cursor.fetchone():
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": f"Subject code {subject_code} with Section {section} already exists"}), 409
+    if use_db:
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("""
+                SELECT subject_id FROM subjects
+                WHERE professor_id = %s AND subject_code = %s AND section = %s
+            """, (prof_id, subject_code, section))
+            if cursor.fetchone():
+                cursor.close()
+                db.close()
+                return jsonify({"success": False, "message": f"Subject code {subject_code} with Section {section} already exists"}), 409
+            cursor.execute("""
+                INSERT INTO subjects (subject_code, subject_name, professor_id, semester, section)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (subject_code, subject_name, prof_id, semester, section))
+            db.commit()
+            cursor.close()
+            db.close()
+            return jsonify({"success": True, "message": "Subject created successfully"})
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
 
-    try:
-        cursor.execute("""
-            INSERT INTO subjects (subject_code, subject_name, professor_id, semester, section)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (subject_code, subject_name, prof_id, semester, section))
-        db.commit()
-        cursor.close()
-        db.close()
-        return jsonify({"success": True, "message": "Subject created successfully"})
-    except Exception as e:
-        db.rollback()
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": f"Error creating subject: {e}"}), 500
+    # Fallback to JSON store
+    ok, msg = subjects_store.add_subject(prof_id, subject_code, subject_name, semester, section)
+    if not ok:
+        return jsonify({"success": False, "message": msg}), 409
+    return jsonify({"success": True, "message": "Subject created successfully"})
 
 
 @app.route("/api/subjects/<int:subject_id>", methods=["DELETE"])
@@ -2101,29 +2114,34 @@ def api_delete_subject(subject_id):
 
     prof_id = session["user_id"]
     db = get_connection()
-    cursor = db.cursor(dictionary=True)
+    use_db = not isinstance(db, _NullConnection)
 
-    # Verify ownership
-    cursor.execute("""
-        SELECT subject_id FROM subjects
-        WHERE subject_id = %s AND professor_id = %s
-    """, (subject_id, prof_id))
-    if not cursor.fetchone():
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": "Subject not found or unauthorized"}), 404
+    if use_db:
+        try:
+            cursor = db.cursor(dictionary=True)
+            cursor.execute("""
+                SELECT subject_id FROM subjects
+                WHERE subject_id = %s AND professor_id = %s
+            """, (subject_id, prof_id))
+            if not cursor.fetchone():
+                cursor.close()
+                db.close()
+                return jsonify({"success": False, "message": "Subject not found or unauthorized"}), 404
+            cursor.execute("DELETE FROM subjects WHERE subject_id = %s", (subject_id,))
+            db.commit()
+            cursor.close()
+            db.close()
+            return jsonify({"success": True, "message": "Subject deleted successfully"})
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
 
-    try:
-        cursor.execute("DELETE FROM subjects WHERE subject_id = %s", (subject_id,))
-        db.commit()
-        cursor.close()
-        db.close()
+    # Fallback to JSON store
+    if subjects_store.delete_subject(subject_id, prof_id):
         return jsonify({"success": True, "message": "Subject deleted successfully"})
-    except Exception as e:
-        db.rollback()
-        cursor.close()
-        db.close()
-        return jsonify({"success": False, "message": f"Error deleting subject: {e}"}), 500
+    return jsonify({"success": False, "message": "Subject not found or unauthorized"}), 404
 
 
 @app.route("/api/wifi-config", methods=["GET", "POST"])

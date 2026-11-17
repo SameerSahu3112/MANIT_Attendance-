@@ -1,0 +1,10 @@
+[
+  {
+    "subject_id": 1,
+    "subject_code": "CS301",
+    "subject_name": "OS",
+    "semester": 5,
+    "section": "D",
+    "professor_id": 1
+  }
+]
