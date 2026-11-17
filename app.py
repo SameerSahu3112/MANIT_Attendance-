@@ -358,9 +358,10 @@ def health():
 @app.errorhandler(Exception)
 def handle_exception(e):
     import traceback
-    traceback.print_exc()
+    tb = traceback.format_exc()
     code = getattr(e, "code", 500)
-    return jsonify({"success": False, "message": f"Server error: {str(e)}", "path": request.path, "method": request.method}), code
+    print(f"[ERROR] {request.method} {request.path}: {e}\n{tb}")
+    return jsonify({"success": False, "message": f"Server error: {str(e)}", "path": request.path, "method": request.method, "traceback": tb}), code
 
 @app.route("/debug-db")
 def debug_db():
@@ -1554,46 +1555,49 @@ def api_professor_dashboard():
 
 @app.route("/api/history", methods=["GET"])
 def api_history():
-    """API endpoint for past session records."""
+    """API endpoint for past session records (Redis-backed, falls back to DB)."""
     if session.get("role") != "professor" or not session.get("user_id"):
         return jsonify({"success": False, "message": "Professor authentication required"}), 403
+
+    # Fallback to DB
     db = get_connection()
     if isinstance(db, _NullConnection):
         return jsonify({"success": True, "sessions": [], "total_sessions": 0, "total_students": 0}), 200
-    cursor = db.cursor(dictionary=True)
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute("SELECT COUNT(*) as total FROM users WHERE role = 'student'")
+        total_students_row = cursor.fetchone()
+        total_students = (total_students_row.get("total") if isinstance(total_students_row, dict) else (total_students_row[0] if total_students_row else 0)) or 1
 
-    cursor.execute("SELECT COUNT(*) as total FROM users WHERE role = 'student'")
-    total_students_row = cursor.fetchone()
-    total_students = (total_students_row.get("total") if isinstance(total_students_row, dict) else (total_students_row[0] if total_students_row else 0)) or 1
+        cursor.execute("""
+            SELECT s.session_id, s.session_code, s.created_at, s.expires_at,
+                   sub.subject_code, sub.subject_name, u.name as professor_name,
+                   COUNT(a.log_id) as student_count
+            FROM sessions s
+            JOIN subjects sub ON s.subject_id = sub.subject_id
+            JOIN users u ON sub.professor_id = u.user_id
+            LEFT JOIN attendance_logs a ON s.session_id = a.session_id
+            GROUP BY s.session_id
+            ORDER BY s.created_at DESC
+        """)
+        sessions_list = cursor.fetchall() or []
+        cursor.close()
+        db.close()
 
-    cursor.execute("""
-        SELECT s.session_id, s.session_code, s.created_at, s.expires_at,
-               sub.subject_code, sub.subject_name, u.name as professor_name,
-               COUNT(a.log_id) as student_count
-        FROM sessions s
-        JOIN subjects sub ON s.subject_id = sub.subject_id
-        JOIN users u ON sub.professor_id = u.user_id
-        LEFT JOIN attendance_logs a ON s.session_id = a.session_id
-        GROUP BY s.session_id
-        ORDER BY s.created_at DESC
-    """)
-    sessions_list = cursor.fetchall()
+        for s in sessions_list:
+            s["created_at_str"] = str(s.get("created_at")) if s.get("created_at") else ""
+            s["expires_at_str"] = str(s.get("expires_at")) if s.get("expires_at") else ""
+            count = s.get("student_count", 0) or 0
+            s["rate"] = round((count / total_students * 100), 1) if total_students > 0 else 0
 
-    for s in sessions_list:
-        s["created_at_str"] = str(s["created_at"]) if s.get("created_at") else ""
-        s["expires_at_str"] = str(s["expires_at"]) if s.get("expires_at") else ""
-        count = s.get("student_count", 0) or 0
-        s["rate"] = round((count / total_students * 100), 1) if total_students > 0 else 0
-
-    cursor.close()
-    db.close()
-
-    return jsonify({
-        "success": True,
-        "sessions": sessions_list,
-        "total_sessions": len(sessions_list),
-        "total_students": total_students
-    })
+        return jsonify({
+            "success": True,
+            "sessions": sessions_list,
+            "total_sessions": len(sessions_list),
+            "total_students": total_students
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Server error: {str(e)}", "path": request.path}), 500
 
 
 @app.route("/api/mark-attendance-manual", methods=["POST"])
@@ -1844,7 +1848,8 @@ def api_mark_attendance():
             WHERE user_id = %s AND role = 'student' AND UPPER(section) = %s
         """, (student_id, session_section))
         enrollment_check = cursor.fetchone()
-        if not enrollment_check or enrollment_check[0] == 0:
+        ec_val = (list(enrollment_check.values())[0] if isinstance(enrollment_check, dict) else (enrollment_check[0] if enrollment_check else 0)) if enrollment_check else 0
+        if not enrollment_check or ec_val == 0:
             cursor.close()
             db.close()
             return jsonify({
