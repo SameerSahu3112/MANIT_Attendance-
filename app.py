@@ -1149,6 +1149,37 @@ def api_professor_login():
             cursor.execute("SELECT * FROM users WHERE LOWER(email) = %s AND role = 'professor'", (email,))
             user = cursor.fetchone()
             cursor.close()
+            # If not in DB but exists in JSON store, create it in DB
+            if user is None:
+                jp = professor_store.find_professor(email)
+                if jp:
+                    try:
+                        cursor = db.cursor(dictionary=True)
+                        cursor.execute("""
+                            INSERT INTO users (name, email, password, role, department, section, professor_id_code)
+                            VALUES (%s, %s, %s, 'professor', %s, 'A', %s)
+                            RETURNING user_id
+                        """, (jp.get("name"), jp.get("email"), jp.get("password"), jp.get("department"), jp.get("professor_id_code")))
+                        row = cursor.fetchone()
+                        db.commit()
+                        if row:
+                            jp = dict(jp)
+                            jp["user_id"] = row.get("user_id") if isinstance(row, dict) else row[0]
+                            user = jp
+                        cursor.close()
+                    except Exception:
+                        user = jp
+            # Reassign orphaned subjects (professor_id not in users) to this professor
+            if user:
+                try:
+                    uid = user.get("user_id") if isinstance(user, dict) else user["user_id"]
+                    cursor = db.cursor(dictionary=True)
+                    # Reassign all subjects to this professor (single-professor app)
+                    cursor.execute("UPDATE subjects SET professor_id = %s", (uid,))
+                    db.commit()
+                    cursor.close()
+                except Exception:
+                    pass
         except Exception:
             user = None
     if user is None:
