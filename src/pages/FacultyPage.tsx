@@ -321,7 +321,7 @@ export function FacultyPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button variant="secondary" onClick={() => setSubjectModalOpen(true)}>
+            <Button variant="secondary" onClick={() => { setNewSubjSection(selectedSection || 'A'); setSubjectModalOpen(true); }}>
               <Icon name="book" className="size-4" /> Manage Subjects
             </Button>
             <Button variant="secondary" onClick={() => setWifiModalOpen(true)}>
