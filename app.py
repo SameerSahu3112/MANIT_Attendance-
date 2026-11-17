@@ -1521,13 +1521,22 @@ def api_professor_dashboard():
         except Exception:
             students_list = []
 
-    for s in students_list:
-        if "percentage" not in s:
-            held = s.get("total_held", 0) or 0
-            att = s.get("total_attended", 0) or 0
-            s["percentage"] = round((att / held * 100), 1) if held > 0 else 100.0
+    for s in (students_list or []):
+        try:
+            if not isinstance(s, dict):
+                continue
+            if "percentage" not in s:
+                held = s.get("total_held", 0) or 0
+                att = s.get("total_attended", 0) or 0
+                s["percentage"] = round((att / held * 100), 1) if held > 0 else 100.0
+        except Exception:
+            s["percentage"] = 100.0
 
-    db.close() if not isinstance(db, _NullConnection) else None
+    try:
+        if not isinstance(db, _NullConnection):
+            db.close()
+    except Exception:
+        pass
 
 
     wifi_info = wifi_manager.get_network_summary()
