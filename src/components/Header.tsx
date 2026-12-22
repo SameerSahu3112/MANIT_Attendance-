@@ -67,6 +67,15 @@ export function Header({ dark, setDark }: HeaderProps) {
                 {user.role === 'professor' ? '👨‍🏫 ' : '🎓 '}
                 <strong>{user.name}</strong>
               </span>
+              <Link to="/password" title="Security settings — change password">
+                <Button
+                  variant="icon"
+                  className="size-10 p-0 text-white-muted hover:bg-white-faint hover:text-white"
+                >
+                  <Icon name="lock" />
+                  <span className="sr-only">Change password</span>
+                </Button>
+              </Link>
               <Button
                 variant="secondary"
                 className="border-white-faint bg-white-faint text-white hover:bg-white-soft py-1.5 px-3 text-xs"
@@ -127,16 +136,25 @@ export function Header({ dark, setDark }: HeaderProps) {
               <Icon name={dark ? 'sun' : 'moon'} /> {dark ? 'Light mode' : 'Dark mode'}
             </button>
             {user ? (
-              <Button
-                variant="secondary"
-                className="mt-2 text-white border-white-faint"
-                onClick={() => {
-                  handleLogout();
-                  setOpen(false);
-                }}
-              >
-                Sign out ({user.name})
-              </Button>
+              <>
+                <Link
+                  to="/password"
+                  onClick={() => setOpen(false)}
+                  className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white hover:bg-white-faint"
+                >
+                  <Icon name="lock" /> Change Password
+                </Link>
+                <Button
+                  variant="secondary"
+                  className="mt-2 text-white border-white-faint"
+                  onClick={() => {
+                    handleLogout();
+                    setOpen(false);
+                  }}
+                >
+                  Sign out ({user.name})
+                </Button>
+              </>
             ) : (
               <div className="mt-2 flex flex-col gap-2">
                 <Link to="/student/login" onClick={() => setOpen(false)}>

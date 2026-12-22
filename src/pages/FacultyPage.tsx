@@ -386,6 +386,11 @@ export function FacultyPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
+            <Link to="/password">
+              <Button variant="secondary">
+                <Icon name="lock" className="size-4" /> Change Password
+              </Button>
+            </Link>
             <Button variant="secondary" onClick={() => { setNewSubjSection(selectedSection || 'A'); setSubjectModalOpen(true); }}>
               <Icon name="book" className="size-4" /> Manage Subjects
             </Button>
