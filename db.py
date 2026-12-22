@@ -183,6 +183,16 @@ def close_pool():
         _pool_dsn = None
 
 
+def _borrow(db_url):
+    connection_pool = _get_pool(db_url)
+    connection = connection_pool.getconn()
+    # Verify stale pooled connections transparently.
+    if connection.closed != 0:
+        connection_pool.putconn(connection, close=True)
+        connection = connection_pool.getconn()
+    return PostgreSQLConnection(connection, connection_pool=connection_pool)
+
+
 def get_connection():
     """Borrow a pooled connection to PostgreSQL (returns _NullConnection if unreachable)."""
     db_url = os.environ.get("DATABASE_URL")
@@ -192,16 +202,15 @@ def get_connection():
         return _NullConnection()
 
     try:
-        connection_pool = _get_pool(db_url)
-        connection = connection_pool.getconn()
-        # Verify stale pooled connections transparently.
-        if connection.closed != 0:
-            connection_pool.putconn(connection, close=True)
-            connection = connection_pool.getconn()
-        return PostgreSQLConnection(connection, connection_pool=connection_pool)
+        return _borrow(db_url)
     except Exception as exc:
-        logger.error("[DATABASE] Error acquiring PostgreSQL connection: %s", exc)
-        return _NullConnection()
+        logger.warning("[DATABASE] Connection attempt failed, retrying once: %s", exc)
+        # One retry absorbs transient failures (e.g. serverless DB cold starts).
+        try:
+            return _borrow(db_url)
+        except Exception as retry_exc:
+            logger.error("[DATABASE] Error acquiring PostgreSQL connection: %s", retry_exc)
+            return _NullConnection()
 
 
 def ping_db():
