@@ -2486,6 +2486,28 @@
     "verified": false
   },
   {
+    "name": "Rishika Maheshwari",
+    "email": "26110011101@stu.manit.ac.in",
+    "scholar_number": "26110011101",
+    "roll_number": "101",
+    "department": "Bachelor of Architecture",
+    "section": "A",
+    "password": "pbkdf2:sha256:10000$KvA3LRcltffCOXAD$2e23e3e1d9790585e5ab59ab046a0526f84d1d17d22cf1247fffedfc8a549c45",
+    "role": "student",
+    "verified": false
+  },
+  {
+    "name": "Shruti Choubey",
+    "email": "26110011102@stu.manit.ac.in",
+    "scholar_number": "26110011102",
+    "roll_number": "102",
+    "department": "Bachelor of Architecture",
+    "section": "A",
+    "password": "pbkdf2:sha256:10000$M04KmWdpQyg9Tetx$1c395424673bf05fe7dd7f73ebb9b73faf3a5119021a75d23f42c2ad3476bee6",
+    "role": "student",
+    "verified": false
+  },
+  {
     "name": "Abhisikta Das",
     "email": "26110011103@stu.manit.ac.in",
     "scholar_number": "26110011103",
