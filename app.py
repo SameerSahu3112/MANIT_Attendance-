@@ -366,24 +366,39 @@ def release_browser_login(user_id, browser_id):
 
 
 def sync_json_fallback_data(db, professor_id, legacy_professor_id=None):
-    """Copy existing JSON fallback records into PostgreSQL without overwriting DB rows."""
+    """Copy existing JSON fallback records into PostgreSQL without overwriting DB rows.
+
+    The database roster is only seeded from JSON when it is still empty. Once the
+    database holds students it is the source of truth, so JSON entries are never
+    re-imported (this prevents intentionally removed students from resurfacing).
+    """
     cursor = db.cursor()
     try:
+        cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'student'")
+        row = cursor.fetchone()
+        existing_students = (row[0] if row else 0)
+
         students = []
-        for student in student_store._load():
-            scholar_number = normalize_scholar_number(student.get("scholar_number"))
-            email = (student.get("email") or "").strip().lower()
-            if not scholar_number or not email or not student.get("password"):
-                continue
-            students.append((
-                student.get("name") or "Student",
-                email,
-                student["password"],
-                student.get("roll_number") or scholar_number[-3:],
-                scholar_number,
-                student.get("department") or "Computer Science & Engineering",
-                (student.get("section") or "A").strip().upper(),
-            ))
+        if existing_students == 0:
+            for student in student_store._load():
+                scholar_number = normalize_scholar_number(student.get("scholar_number"))
+                email = (student.get("email") or "").strip().lower()
+                if not scholar_number or not email or not student.get("password"):
+                    continue
+                students.append((
+                    student.get("name") or "Student",
+                    email,
+                    student["password"],
+                    student.get("roll_number") or scholar_number[-3:],
+                    scholar_number,
+                    student.get("department") or "Computer Science & Engineering",
+                    (student.get("section") or "A").strip().upper(),
+                ))
+        else:
+            current_app.logger.info(
+                "Database already holds %d students; skipping JSON roster import.",
+                existing_students,
+            )
 
         cursor.execute("SELECT scholar_number FROM users WHERE role = 'student'")
         existing_scholars = {
