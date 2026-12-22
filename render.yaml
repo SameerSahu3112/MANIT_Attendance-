@@ -3,14 +3,30 @@ services:
     name: manit-attendance
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 4
-    healthCheckPath: /health
+    startCommand: gunicorn -c gunicorn.conf.py app:app
+    healthCheckPath: /health/ready
     envVars:
+      - key: APP_ENV
+        value: "production"
+      - key: SECRET_KEY
+        sync: false
       - key: DATABASE_URL
-        value: "postgresql://manit_db_user:wQHDWpm1zCZMvtSSrIjnYpxbH9fGMkrI@dpg-dbtjcch42hec738qv8l0-a/manit_db"
+        sync: false
       - key: REDIS_URL
-        value: "redis://red-dbtj8u0n74is73co0em0:6379"
-      - key: NETWORK_ONLY
+        sync: false
+      - key: PROFESSOR_REGISTRATION_CODE
+        sync: false
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: TRUSTED_PROXY_IPS
+        sync: false
+      - key: WIFI_CONFIG_REDIS
+        value: "true"
+      - key: ENABLE_DEBUG_ENDPOINTS
+        value: "false"
+      - key: ALLOW_JSON_FALLBACK
         value: "false"
       - key: FLASK_DEBUG
         value: "false"
+      - key: DATABASE_SSLMODE
+        value: "require"

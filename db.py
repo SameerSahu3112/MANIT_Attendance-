@@ -1,5 +1,16 @@
 import os
+import threading
+import logging
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
 import psycopg2
+from psycopg2 import extras, pool
+
+from config import Config
+
+logger = logging.getLogger(__name__)
+
 
 class _NullCursor:
     def execute(self, *a, **k): return None
@@ -7,20 +18,21 @@ class _NullCursor:
     def fetchone(self): return None
     def fetchall(self): return []
     @property
+    def lastrowid(self): return None
+    @property
     def rowcount(self): return 0
     @property
     def description(self): return None
     def close(self): pass
 
+
 class _NullConnection:
+    def __bool__(self):
+        return False
     def cursor(self, dictionary=False): return _NullCursor()
     def commit(self): pass
     def rollback(self): pass
     def close(self): pass
-from psycopg2 import extras
-from datetime import datetime
-
-from config import Config
 
 
 class PostgreSQLCursor:
@@ -31,7 +43,6 @@ class PostgreSQLCursor:
         self._dictionary = dictionary
 
     def execute(self, sql, params=None):
-        # PostgreSQL uses %s placeholders, which matches our app's style
         return self._cursor.execute(sql, params or ())
 
     def executemany(self, sql, params):
@@ -42,7 +53,6 @@ class PostgreSQLCursor:
             return None
         if not self._dictionary:
             return row
-        # Always convert to a plain dict so JSON serialization is consistent
         if isinstance(row, dict):
             return dict(row)
         if self._cursor.description:
@@ -57,63 +67,189 @@ class PostgreSQLCursor:
 
     @property
     def lastrowid(self):
-        # PostgreSQL doesn't have lastrowid in the same way.
-        # The app should ideally use RETURNING id.
         return None
 
     @property
     def rowcount(self):
         return self._cursor.rowcount
 
+    @property
+    def description(self):
+        return self._cursor.description
+
     def close(self):
         self._cursor.close()
 
 
 class PostgreSQLConnection:
-    def __init__(self, connection):
+    """Wrapper that returns pooled connections cleanly on close()."""
+
+    def __init__(self, connection, connection_pool=None):
         self._connection = connection
+        self._pool = connection_pool
+        self._released = False
 
     def cursor(self, dictionary=False):
-        # Use DictCursor for dictionary support
         if dictionary:
-            return PostgreSQLCursor(self._connection.cursor(cursor_factory=extras.DictCursor), dictionary=True)
+            return PostgreSQLCursor(
+                self._connection.cursor(cursor_factory=extras.DictCursor),
+                dictionary=True,
+            )
         return PostgreSQLCursor(self._connection.cursor(), dictionary=False)
 
     def commit(self):
         self._connection.commit()
 
     def rollback(self):
-        self._connection.rollback()
+        if not self._connection.closed:
+            self._connection.rollback()
 
     def close(self):
-        self._connection.close()
+        if self._released:
+            return
+        self._released = True
+        if self._pool is not None:
+            try:
+                is_closed = self._connection.closed != 0
+                if not is_closed:
+                    try:
+                        self._connection.rollback()
+                    except Exception:
+                        is_closed = True
+                self._pool.putconn(self._connection, close=is_closed)
+                return
+            except Exception as exc:
+                logger.warning("Failed returning DB connection to pool: %s", exc)
+        try:
+            if not self._connection.closed:
+                self._connection.close()
+        except Exception:
+            pass
+
+
+_pool = None
+_pool_dsn = None
+_pool_lock = threading.Lock()
+
+
+def _resolve_sslmode(db_url):
+    configured = os.environ.get("DATABASE_SSLMODE")
+    if configured:
+        return configured.strip()
+    try:
+        host = (urlsplit(db_url).hostname or "").lower()
+    except Exception:
+        host = ""
+    if host in ("localhost", "127.0.0.1", "postgres", "db"):
+        return "prefer"
+    return Config.DATABASE_SSLMODE or "require"
+
+
+def _get_pool(db_url):
+    global _pool, _pool_dsn
+    if _pool is not None and _pool_dsn == db_url and not _pool.closed:
+        return _pool
+    with _pool_lock:
+        if _pool is not None and _pool_dsn == db_url and not _pool.closed:
+            return _pool
+        if _pool is not None and not _pool.closed:
+            try:
+                _pool.closeall()
+            except Exception:
+                pass
+        sslmode = _resolve_sslmode(db_url)
+        min_conn = max(1, int(getattr(Config, "DB_POOL_MIN", 1)))
+        max_conn = max(min_conn, int(getattr(Config, "DB_POOL_MAX", 15)))
+        timeout = max(3, int(getattr(Config, "DATABASE_CONNECT_TIMEOUT", 10)))
+        _pool = pool.ThreadedConnectionPool(
+            minconn=min_conn,
+            maxconn=max_conn,
+            dsn=db_url,
+            sslmode=sslmode,
+            connect_timeout=timeout,
+            options="-c timezone=UTC",
+        )
+        _pool_dsn = db_url
+        logger.info("PostgreSQL connection pool initialized (min=%d, max=%d, sslmode=%s)", min_conn, max_conn, sslmode)
+        return _pool
+
+
+def close_pool():
+    global _pool, _pool_dsn
+    with _pool_lock:
+        if _pool is not None and not _pool.closed:
+            _pool.closeall()
+        _pool = None
+        _pool_dsn = None
 
 
 def get_connection():
-    """Open connection to PostgreSQL database."""
-    db_url = os.environ.get('DATABASE_URL')
+    """Borrow a pooled connection to PostgreSQL (returns _NullConnection if unreachable)."""
+    db_url = os.environ.get("DATABASE_URL")
     if not db_url:
-        raise RuntimeError("DATABASE_URL not found. Please set your PostgreSQL connection string.")
+        if Config.IS_PRODUCTION:
+            logger.error("DATABASE_URL is not configured in production.")
+        return _NullConnection()
 
     try:
-        # PostgreSQL requires sslmode='require' for hosted databases
-        connection = psycopg2.connect(
-            db_url,
-            sslmode='require'
-        )
-        return PostgreSQLConnection(connection)
-    except Exception as e:
-        print(f"[DATABASE] Error connecting to PostgreSQL: {e}")
+        connection_pool = _get_pool(db_url)
+        connection = connection_pool.getconn()
+        # Verify stale pooled connections transparently.
+        if connection.closed != 0:
+            connection_pool.putconn(connection, close=True)
+            connection = connection_pool.getconn()
+        return PostgreSQLConnection(connection, connection_pool=connection_pool)
+    except Exception as exc:
+        logger.error("[DATABASE] Error acquiring PostgreSQL connection: %s", exc)
         return _NullConnection()
 
 
+def ping_db():
+    """Fast database readiness check for /health/ready."""
+    conn = get_connection()
+    if isinstance(conn, _NullConnection):
+        return False, "unavailable"
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+        return True, "ok"
+    except Exception as exc:
+        logger.error("[DATABASE] Health check failed: %s", exc)
+        return False, "error"
+    finally:
+        if cursor is not None:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+        conn.close()
+
+
+def utc_now():
+    """Return current UTC time as a naive datetime for consistent comparisons."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def parse_datetime(value):
+    """Parse DB/JSON timestamps into naive UTC datetimes for safe comparisons."""
     if value is None:
         return None
     if isinstance(value, datetime):
-        # Strip tzinfo to keep comparisons offset-naive (matches datetime.now())
-        return value.replace(tzinfo=None)
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
     text = str(value).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed
+    except (TypeError, ValueError):
+        pass
     for fmt in (
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M:%S.%f",
@@ -124,14 +260,11 @@ def parse_datetime(value):
             return datetime.strptime(text, fmt)
         except ValueError:
             continue
-    try:
-        return datetime.fromisoformat(text)
-    except (TypeError, ValueError):
-        return None
+    return None
 
 
 def init_db():
-    """Create the PostgreSQL schema."""
+    """Create the PostgreSQL schema and performance indexes."""
     statements = [
         """CREATE TABLE IF NOT EXISTS users (
             user_id SERIAL PRIMARY KEY,
@@ -196,29 +329,46 @@ def init_db():
             FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
             FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE
         )""",
+        # Performance indexes for live polling, section filtering, and history
+        "CREATE INDEX IF NOT EXISTS idx_users_role_section ON users (role, UPPER(TRIM(section)))",
+        "CREATE INDEX IF NOT EXISTS idx_users_roll_number ON users (roll_number)",
+        "CREATE INDEX IF NOT EXISTS idx_subjects_professor ON subjects (professor_id)",
+        "CREATE INDEX IF NOT EXISTS idx_sessions_professor_created ON sessions (professor_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_sessions_subject_section_status ON sessions (subject_id, UPPER(TRIM(section)), status)",
+        "CREATE INDEX IF NOT EXISTS idx_sessions_code_status ON sessions (session_code, status)",
+        "CREATE INDEX IF NOT EXISTS idx_attendance_logs_session ON attendance_logs (session_id)",
+        "CREATE INDEX IF NOT EXISTS idx_attendance_logs_student_scanned ON attendance_logs (student_id, scanned_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_page_change_logs_session_student ON page_change_logs (session_id, student_id, detected_at DESC)",
     ]
 
+    connection = None
+    cursor = None
     try:
         connection = get_connection()
         if not connection or isinstance(connection, _NullConnection):
-            print("[DATABASE] Skipping schema init: no database connection.")
+            logger.warning("[DATABASE] Skipping schema init: no database connection.")
             return False
         cursor = connection.cursor()
         for statement in statements:
             cursor.execute(statement)
         connection.commit()
-        print("[DATABASE] PostgreSQL schema initialized.")
+        logger.info("[DATABASE] PostgreSQL schema and indexes initialized.")
         return True
-    except Exception as e:
-        print(f"[DATABASE] Error initializing schema: {e}")
+    except Exception as exc:
+        if connection is not None:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+        logger.error("[DATABASE] Error initializing schema: %s", exc)
         return False
     finally:
-        if 'cursor' in locals() and cursor is not None:
+        if cursor is not None:
             try:
                 cursor.close()
             except Exception:
                 pass
-        if 'connection' in locals() and connection is not None:
+        if connection is not None:
             try:
                 connection.close()
             except Exception:

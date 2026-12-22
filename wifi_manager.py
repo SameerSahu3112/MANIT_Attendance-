@@ -2,53 +2,137 @@ import os
 import json
 import socket
 import ipaddress
+import logging
+import threading
+import uuid
+
+logger = logging.getLogger(__name__)
 
 CONFIG_FILE = os.environ.get(
     "WIFI_CONFIG_PATH",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "wifi_config.json"),
 )
+REDIS_CONFIG_KEY = "manit:wifi-config"
+_config_lock = threading.Lock()
+_redis_client = None
+
+
+def _is_production():
+    return os.environ.get("APP_ENV", os.environ.get("FLASK_ENV", "development")).lower() == "production"
+
+
+def _env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _redis_enabled():
+    return _env_bool("WIFI_CONFIG_REDIS", _is_production())
+
+
+def _get_redis_client():
+    global _redis_client
+    if _redis_client is not None:
+        return _redis_client or None
+    if not _redis_enabled() or not os.environ.get("REDIS_URL"):
+        _redis_client = False
+        return None
+    try:
+        import redis
+        _redis_client = redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+        _redis_client.ping()
+        return _redis_client
+    except Exception as exc:
+        logger.error("Shared Wi-Fi configuration is unavailable: %s", exc)
+        _redis_client = False
+        return None
+
 
 def get_default_config():
     return {
         "wifi_ssid": "MANIT",
         "wifi_password": "",
-        "allowed_ip_or_subnet": "202.89.0.0/16",
+        # Production fails closed until an explicit network is configured.
+        "allowed_ip_or_subnet": "" if _is_production() else "202.89.0.0/16",
         "enforce_wifi_restriction": True,
         "use_dhcp": True,
         "gateway": "202.89.79.1",
-        "dns": [
-            "10.3.1.1",
-            "10.3.1.2"
-        ]
+        "dns": ["10.3.1.1", "10.3.1.2"],
     }
 
+
 def load_wifi_config():
-    """Load configuration from wifi_config.json or create default if not exists."""
+    """Load file, optional shared Redis, and environment configuration in that order."""
     config = get_default_config()
-    
-    # Load from JSON file if exists
     if os.path.exists(CONFIG_FILE):
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                config.update(data)
-                print(f"[DEBUG] Loaded wifi config from file: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
-        except Exception as e:
-            print(f"[WIFI CONFIG ERROR] Failed to load {CONFIG_FILE}: {e}")
-    else:
-        print(f"[DEBUG] Config file not found, using defaults")
-    
-    print(f"[DEBUG] Final config: enforce_wifi_restriction={config.get('enforce_wifi_restriction')}, allowed_ip_or_subnet={config.get('allowed_ip_or_subnet')}")
+            with open(CONFIG_FILE, "r", encoding="utf-8") as config_file:
+                data = json.load(config_file)
+            if not isinstance(data, dict):
+                raise ValueError("Wi-Fi configuration must be a JSON object")
+            config.update(data)
+        except Exception as exc:
+            logger.error("Failed to load Wi-Fi configuration: %s", exc)
+            if _is_production():
+                config["allowed_ip_or_subnet"] = ""
+
+    if _redis_enabled():
+        client = _get_redis_client()
+        if client:
+            try:
+                shared = client.get(REDIS_CONFIG_KEY)
+                if shared:
+                    shared_config = json.loads(shared)
+                    if isinstance(shared_config, dict):
+                        config.update(shared_config)
+            except Exception as exc:
+                logger.error("Failed to read shared Wi-Fi configuration: %s", exc)
+                if _is_production():
+                    config["allowed_ip_or_subnet"] = ""
+
+    for env_name, config_name in (
+        ("WIFI_SSID", "wifi_ssid"),
+        ("WIFI_PASSWORD", "wifi_password"),
+        ("ALLOWED_IP_OR_SUBNET", "allowed_ip_or_subnet"),
+    ):
+        if env_name in os.environ:
+            config[config_name] = os.environ[env_name]
+    if "ENFORCE_WIFI_RESTRICTION" in os.environ:
+        config["enforce_wifi_restriction"] = _env_bool("ENFORCE_WIFI_RESTRICTION", True)
     return config
 
+
 def save_wifi_config(config):
-    """Save Wi-Fi settings to wifi_config.json."""
+    """Atomically save Wi-Fi settings locally and to shared Redis when configured."""
+    if _redis_enabled():
+        client = _get_redis_client()
+        if not client:
+            return False
+        try:
+            client.set(REDIS_CONFIG_KEY, json.dumps(config))
+        except Exception as exc:
+            logger.error("Failed to save shared Wi-Fi configuration: %s", exc)
+            return False
+
     try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=2)
+        with _config_lock:
+            directory = os.path.dirname(os.path.abspath(CONFIG_FILE))
+            os.makedirs(directory, exist_ok=True)
+            temp_path = f"{CONFIG_FILE}.{uuid.uuid4().hex}.tmp"
+            try:
+                with open(temp_path, "w", encoding="utf-8") as config_file:
+                    json.dump(config, config_file, indent=2)
+                    config_file.flush()
+                    os.fsync(config_file.fileno())
+                os.replace(temp_path, CONFIG_FILE)
+            finally:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
         return True
-    except Exception as e:
-        print(f"[WIFI CONFIG ERROR] Failed to save {CONFIG_FILE}: {e}")
+    except Exception as exc:
+        logger.error("Failed to save Wi-Fi configuration: %s", exc)
         return False
 
 def normalize_allowed_network(value):
@@ -147,7 +231,9 @@ def get_effective_network():
         except ValueError:
             return None
 
-    # Fallback to local machine's IP subnet
+    # Development-only fallback. Production requires an explicit allowlist.
+    if _is_production():
+        return None
     local_ip = get_local_ip()
     if local_ip and local_ip != "202.89.79.43":
         octets = local_ip.split(".")
@@ -155,12 +241,12 @@ def get_effective_network():
             return ipaddress.ip_network(f"{octets[0]}.{octets[1]}.{octets[2]}.0/24", strict=False)
     return None
 
+
 def is_client_allowed(remote_addr):
     """Validate whether client's IP is allowed by Wi-Fi rules."""
     config = load_wifi_config()
-    print(f"[WIFI CHECK] Remote IP: {remote_addr}")
-    print(f"[WIFI CHECK] Enforce restriction: {config.get('enforce_wifi_restriction', True)}")
-    
+    logger.debug("Checking client IP against classroom network")
+
     if not config.get("enforce_wifi_restriction", True):
         return True, "Wi-Fi restriction disabled"
 
@@ -173,7 +259,9 @@ def is_client_allowed(remote_addr):
         return False, f"Invalid client IP: {remote_addr}"
 
     if client_ip.is_loopback:
-        return True, "Localhost allowed"
+        if _env_bool("ALLOW_LOCALHOST_WIFI", not _is_production()):
+            return True, "Localhost allowed for development"
+        return False, "Loopback access is disabled in production"
 
     allowed = config.get("allowed_ip_or_subnet") or ""
     if not isinstance(allowed, str):
@@ -199,8 +287,8 @@ def is_client_allowed(remote_addr):
             return False, f"Invalid allowed IP address or subnet: {allowed}"
     else:
         net = get_effective_network()
-    print(f"[WIFI CHECK] Effective network: {net}")
-    
+    logger.debug("Effective classroom network: %s", net)
+
     if net:
         if client_ip in net:
             return True, f"Client IP {client_ip} in allowed network {net}"

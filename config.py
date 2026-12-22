@@ -1,33 +1,101 @@
 import os
+import secrets
 from dotenv import load_dotenv
 from wifi_manager import load_wifi_config
 
-# Load environment variables from .env file
 load_dotenv()
 
+
+def _env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_list(name, default=""):
+    return tuple(value.strip() for value in os.environ.get(name, default).split(",") if value.strip())
+
+
+_ENVIRONMENT = os.environ.get("APP_ENV", os.environ.get("FLASK_ENV", "development")).strip().lower()
+_IS_PRODUCTION = _ENVIRONMENT == "production"
+
+
 class Config:
-    import secrets as _secrets
-    SECRET_KEY = os.environ.get('SECRET_KEY')
-    if not SECRET_KEY:
-        SECRET_KEY = _secrets.token_hex(32)
-        print("[Config] WARNING: SECRET_KEY not set; generated a random one (sessions reset on restart). Set SECRET_KEY in .env for production.")
+    ENVIRONMENT = _ENVIRONMENT
+    IS_PRODUCTION = _IS_PRODUCTION
+    DEBUG = _env_bool("FLASK_DEBUG", False)
 
-    # Flask server configuration used by main.py
-    FLASK_HOST = os.environ.get('FLASK_HOST', '0.0.0.0')
-    FLASK_PORT = int(os.environ.get('FLASK_PORT', 5001))
-    DEBUG = os.environ.get('FLASK_DEBUG', 'false').lower() in ('1', 'true', 'yes', 'on')
+    SECRET_KEY = os.environ.get("SECRET_KEY")
+    DATABASE_URL = os.environ.get("DATABASE_URL")
+    REDIS_URL = os.environ.get("REDIS_URL")
 
-    # Wi-Fi / LAN Classroom restriction
+    if IS_PRODUCTION:
+        missing = [
+            name for name, value in (
+                ("SECRET_KEY", SECRET_KEY),
+                ("DATABASE_URL", DATABASE_URL),
+                ("REDIS_URL", REDIS_URL),
+            ) if not value
+        ]
+        if missing:
+            raise RuntimeError(
+                "Missing required production environment variables: " + ", ".join(missing)
+            )
+    elif not SECRET_KEY:
+        SECRET_KEY = secrets.token_hex(32)
+        print("[Config] WARNING: Using a development-only random SECRET_KEY.")
+
+    FLASK_HOST = os.environ.get("FLASK_HOST", "0.0.0.0")
+    FLASK_PORT = int(os.environ.get("FLASK_PORT", 5001))
+
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", IS_PRODUCTION)
+    PERMANENT_SESSION_LIFETIME = 8 * 60 * 60
+    MAX_CONTENT_LENGTH = 1024 * 1024
+    PREFERRED_URL_SCHEME = "https" if IS_PRODUCTION else "http"
+
+    ENABLE_DEBUG_ENDPOINTS = _env_bool("ENABLE_DEBUG_ENDPOINTS", False)
+    ALLOW_JSON_FALLBACK = _env_bool("ALLOW_JSON_FALLBACK", not IS_PRODUCTION)
+    ALLOW_LOCALHOST_WIFI = _env_bool("ALLOW_LOCALHOST_WIFI", not IS_PRODUCTION)
+    PROFESSOR_REGISTRATION_CODE = os.environ.get("PROFESSOR_REGISTRATION_CODE", "")
+    CORS_ORIGINS = _env_list(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://localhost:5001,http://127.0.0.1:5001,"
+        "https://ce-94gz.onrender.com,https://manit-attendance-94gz.onrender.com",
+    )
+
+    # Forwarded headers are ignored unless the immediate peer is an explicit trusted proxy.
+    TRUST_PROXY_HEADERS = _env_bool("TRUST_PROXY_HEADERS", False)
+    TRUSTED_PROXY_IPS = _env_list("TRUSTED_PROXY_IPS")
+    TRUSTED_PROXY_COUNT = max(1, int(os.environ.get("TRUSTED_PROXY_COUNT", "1")))
+    TRUST_CLOUDFLARE = _env_bool("TRUST_CLOUDFLARE", False)
+
+    # Rate limiting
+    RATELIMIT_ENABLED = _env_bool("RATELIMIT_ENABLED", True)
+    RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI") or REDIS_URL or "memory://"
+    RATELIMIT_FAIL_OPEN = _env_bool("RATELIMIT_FAIL_OPEN", not IS_PRODUCTION)
+    RATELIMIT_DEFAULT = os.environ.get("RATELIMIT_DEFAULT", "120/minute")
+
+    # Caching TTLs (seconds)
+    CACHE_TTL_SUBJECTS = max(5, int(os.environ.get("CACHE_TTL_SUBJECTS", "60")))
+    CACHE_TTL_DASHBOARD = max(5, int(os.environ.get("CACHE_TTL_DASHBOARD", "30")))
+    CACHE_TTL_HISTORY = max(5, int(os.environ.get("CACHE_TTL_HISTORY", "15")))
+    CACHE_TTL_STUDENTS = max(5, int(os.environ.get("CACHE_TTL_STUDENTS", "30")))
+
     _wifi_cfg = load_wifi_config()
-    NETWORK_ONLY = _wifi_cfg.get('enforce_wifi_restriction', True)
-    ALLOWED_NETWORK = _wifi_cfg.get('allowed_ip_or_subnet', '')
-    WIFI_SSID = os.environ.get('WIFI_SSID', _wifi_cfg.get('wifi_ssid', 'MANIT'))
-    WIFI_PASSWORD = os.environ.get('WIFI_PASSWORD', _wifi_cfg.get('wifi_password', ''))
+    NETWORK_ONLY = _wifi_cfg.get("enforce_wifi_restriction", True)
+    ALLOWED_NETWORK = _wifi_cfg.get("allowed_ip_or_subnet", "")
+    WIFI_SSID = os.environ.get("WIFI_SSID", _wifi_cfg.get("wifi_ssid", "MANIT"))
+    WIFI_PASSWORD = os.environ.get("WIFI_PASSWORD", _wifi_cfg.get("wifi_password", ""))
 
-    # PostgreSQL Database configuration (direct Postgres, no Supabase)
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-    SQLITE_PATH = os.environ.get('SQLITE_PATH', os.path.join(BASE_DIR, 'attendance.db'))
+    SQLITE_PATH = os.environ.get("SQLITE_PATH", os.path.join(BASE_DIR, "attendance.db"))
+    DATABASE_SSLMODE = os.environ.get("DATABASE_SSLMODE", "require")
+    DATABASE_CONNECT_TIMEOUT = max(3, int(os.environ.get("DATABASE_CONNECT_TIMEOUT", "10")))
+    DB_POOL_MIN = max(1, int(os.environ.get("DB_POOL_MIN", "1")))
+    DB_POOL_MAX = max(DB_POOL_MIN, int(os.environ.get("DB_POOL_MAX", "15")))
 
-    # Dynamic QR Attendance Settings
-    QR_EXPIRY_MINUTES = 1  # Strictly enforced 1-minute TTL
-    ACADEMIC_YEAR = 26     # 2026 -> 26
+    QR_EXPIRY_MINUTES = 1
+    ACADEMIC_YEAR = 26

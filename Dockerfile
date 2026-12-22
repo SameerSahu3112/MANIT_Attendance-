@@ -1,36 +1,43 @@
 # Stage 1: Build React frontend
-FROM node:20-slim AS frontend-build
+FROM node:20-alpine AS frontend-build
 WORKDIR /app
-# Install pnpm for building the React app
-RUN npm install -g pnpm
-COPY package.json pnpm-lock.yaml* ./
-RUN pnpm install
-COPY . .
-RUN pnpm build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+COPY public ./public
+RUN npm run build
 
-# Stage 2: Build Flask backend
-FROM python:3.9-slim
+# Stage 2: Production Flask backend
+FROM python:3.11-slim AS runtime
 WORKDIR /app
-# Install system dependencies for psycopg2 and other libs
-RUN apt-get update && apt-get install -y \
-    gcc \
-    python3-dev \
-    libpq-dev \
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    FLASK_HOST=0.0.0.0 \
+    FLASK_PORT=5001
+
+# Install minimal runtime deps for psycopg2 and healthchecks
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+# Create non-root user
+RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy Python code and the built frontend from the first stage
-COPY . .
-COPY --from=frontend-build /app/dist ./dist
+COPY --chown=appuser:appgroup . .
+COPY --from=frontend-build --chown=appuser:appgroup /app/dist ./dist
 
-# Set environment variables
-ENV FLASK_APP=app.py
-ENV FLASK_HOST=0.0.0.0
-ENV FLASK_PORT=5001
+USER appuser
 
 EXPOSE 5001
 
-# Use gunicorn for production
-CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--timeout", "120", "app:app"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:5001/health || exit 1
+
+CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:app"]

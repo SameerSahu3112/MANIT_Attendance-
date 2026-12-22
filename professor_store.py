@@ -18,18 +18,7 @@ def _load():
             _professors = json.load(f)
     except Exception:
         _professors = []
-    # seed a default professor if empty
-    if not _professors:
-        _professors = [{
-            "user_id": 1,
-            "name": "Professor MANIT",
-            "email": "professor@manit.ac.in",
-            "password": generate_password_hash("professor123", method="pbkdf2:sha256"),
-            "role": "professor",
-            "department": "Computer Science & Engineering",
-            "professor_id_code": "PROF-MANIT-1",
-        }]
-        _save()
+    # Never create a default professor account. Provision accounts explicitly.
     return _professors
 
 

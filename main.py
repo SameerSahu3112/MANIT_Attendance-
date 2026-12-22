@@ -16,15 +16,15 @@ def main():
     print("   Security: 1-Minute Strict Expiration Window + Classroom Wi-Fi")
     print("================================================================")
     
-    # 1. Verify and initialize SQLite tables
-    print("⚡ Checking SQLite database & schema...")
+    # 1. Verify and initialize PostgreSQL tables
+    print("⚡ Checking PostgreSQL database & schema...")
     try:
-        if not init_db():
-            raise RuntimeError("Database initialization failed")
-        print("✅ SQLite database schema is ready.")
+        if init_db():
+            print("✅ PostgreSQL database schema is ready.")
+        else:
+            print("⚠️  Database unreachable at startup; the app will serve with limited data until the database is available.")
     except Exception as e:
-        print(f"❌ Database initialization failed: {e}")
-        sys.exit(1)
+        print(f"⚠️  Database initialization error: {e}. Continuing with limited functionality.")
 
     host = Config.FLASK_HOST
     port = Config.FLASK_PORT
