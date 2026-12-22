@@ -567,6 +567,9 @@ def health():
 @app.route("/health/ready")
 def health_ready():
     db_ok, db_status = ping_db()
+    if not db_ok and not os.environ.get("DATABASE_URL"):
+        # Distinguish a missing configuration from a failed connection.
+        db_status = "not_configured"
     cache_ok, cache_status = cache.cache_ping()
     ready = db_ok and (cache_ok or not current_app.config.get("IS_PRODUCTION"))
     status_code = 200 if ready else 503
