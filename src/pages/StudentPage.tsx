@@ -113,7 +113,7 @@ export function StudentPage() {
     };
   }, []);
 
-  const markAttendanceRequest = async (payload: { session_code?: string; token?: string; session_id?: number }) => {
+  const markAttendanceRequest = async (payload: { session_code?: string; token?: string; session_id?: number; sig?: string }) => {
     setMarking(true);
     setCheckinMessage(null);
     try {
@@ -177,6 +177,7 @@ export function StudentPage() {
                     token: parsed.token,
                     session_id: parsed.session_id,
                     session_code: parsed.session_code,
+                    sig: parsed.sig,
                   });
                 } else {
                   markAttendanceRequest({ session_code: decodedText.trim().toUpperCase() });

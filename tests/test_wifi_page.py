@@ -81,26 +81,44 @@ class WifiBlockedPageTests(unittest.TestCase):
         finally:
             response.close()
 
-    def test_client_ip_uses_leftmost_public_ip_before_cloudflare_and_render_hops(self):
-        with app.test_request_context(
-            "/debug-wifi",
-            headers={
-                "X-Forwarded-For": "202.89.79.43, 172.68.174.129, 10.29.222.90"
-            },
-            environ_base={"REMOTE_ADDR": "10.29.222.90"},
-        ):
-            self.assertEqual(get_real_client_ip(), "202.89.79.43")
+    def test_client_ip_ignores_forwarded_headers_from_untrusted_peers(self):
+        """Spoofed X-Forwarded-For from a non-proxy peer must never be trusted."""
+        with patch.dict(app.config, {"TRUST_PROXY_HEADERS": False}, clear=False):
+            with app.test_request_context(
+                "/debug-wifi",
+                headers={
+                    "X-Forwarded-For": "202.89.79.43, 172.68.174.129, 10.29.222.90"
+                },
+                environ_base={"REMOTE_ADDR": "10.29.222.90"},
+            ):
+                self.assertEqual(get_real_client_ip(), "10.29.222.90")
 
-    def test_client_ip_prefers_cloudflare_client_ip_header(self):
-        with app.test_request_context(
-            "/debug-wifi",
-            headers={
-                "CF-Connecting-IP": "202.89.79.43",
-                "X-Forwarded-For": "8.8.8.8, 172.68.174.129, 10.0.0.12",
-            },
-            environ_base={"REMOTE_ADDR": "10.0.0.8"},
-        ):
-            self.assertEqual(get_real_client_ip(), "202.89.79.43")
+    def test_client_ip_prefers_cloudflare_header_only_from_trusted_proxy(self):
+        with patch.dict(app.config, {
+            "TRUST_PROXY_HEADERS": True,
+            "TRUSTED_PROXY_IPS": ("10.0.0.0/8",),
+            "TRUST_CLOUDFLARE": True,
+        }, clear=False):
+            with app.test_request_context(
+                "/debug-wifi",
+                headers={
+                    "CF-Connecting-IP": "202.89.79.43",
+                    "X-Forwarded-For": "8.8.8.8, 172.68.174.129, 10.0.0.12",
+                },
+                environ_base={"REMOTE_ADDR": "10.0.0.8"},
+            ):
+                self.assertEqual(get_real_client_ip(), "202.89.79.43")
+
+            # The same headers from an untrusted peer must be ignored.
+            with app.test_request_context(
+                "/debug-wifi",
+                headers={
+                    "CF-Connecting-IP": "202.89.79.43",
+                    "X-Forwarded-For": "8.8.8.8, 172.68.174.129, 203.0.113.9",
+                },
+                environ_base={"REMOTE_ADDR": "203.0.113.9"},
+            ):
+                self.assertEqual(get_real_client_ip(), "203.0.113.9")
 
     def test_known_in_range_visitor_is_allowed_by_gate(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -111,7 +129,12 @@ class WifiBlockedPageTests(unittest.TestCase):
             with open(config_path, "w", encoding="utf-8") as config_file:
                 json.dump(config, config_file)
 
-            with patch.object(wifi_manager, "CONFIG_FILE", config_path):
+            with patch.object(wifi_manager, "CONFIG_FILE", config_path), \
+                    patch.dict(app.config, {
+                        "TRUST_PROXY_HEADERS": True,
+                        "TRUSTED_PROXY_IPS": ("10.0.0.0/8",),
+                        "TRUST_CLOUDFLARE": True,
+                    }, clear=False):
                 response = app.test_client().get(
                     "/",
                     headers={

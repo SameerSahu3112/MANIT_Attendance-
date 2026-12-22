@@ -71,8 +71,10 @@ export function FacultyPage() {
 
   // Audio & polling refs
   const knownScansRef = useRef<Set<number>>(new Set());
-  const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const playCheckinChime = () => {
     try {
@@ -95,24 +97,38 @@ export function FacultyPage() {
     }
   };
 
-  // Load initial professor dashboard data
-  const loadDashboard = async () => {
+  // Load professor dashboard data scoped to the target section
+  const loadDashboard = async (sectionOverride?: string) => {
+    const targetSection = (sectionOverride || selectedSection || 'A').trim().toUpperCase();
     try {
       setLoading(true);
-      const data = await api.get('/api/professor/dashboard');
+      const data = await api.get(`/api/professor/dashboard?section=${encodeURIComponent(targetSection)}`);
       if (data.success) {
-        setSubjects(data.subjects || []);
-        if (data.subjects && data.subjects.length > 0) {
-          setSelectedSubjectId(data.subjects[0].subject_id);
-          // Keep the user's selected section; only default if none chosen
-          if (!selectedSection && data.subjects[0].section) setSelectedSection(data.subjects[0].section);
-        }
+        const fetchedSubjects: Subject[] = data.subjects || [];
+        setSubjects(fetchedSubjects);
+        const matchingSubjects = fetchedSubjects.filter(
+          (sub) => !sub.section || sub.section.trim().toUpperCase() === targetSection
+        );
+        setSelectedSubjectId((prev) => {
+          const stillValid = matchingSubjects.some((sub) => String(sub.subject_id) === String(prev));
+          if (stillValid) return prev;
+          return matchingSubjects.length > 0 ? matchingSubjects[0].subject_id : '';
+        });
         if (data.professor_id_code) {
           setProfessorIdCode(data.professor_id_code);
         }
-        setStudentsMasterList(data.students_list || []);
+        setStudentsMasterList(
+          (data.students_list || []).filter(
+            (s: any) => !targetSection || String(s.section || '').trim().toUpperCase() === targetSection
+          )
+        );
         if (data.wifi_info) {
           setWifiInfo(data.wifi_info);
+        }
+        if (data.active_session && !activeSession) {
+          setActiveSession(data.active_session);
+          setRemainingSeconds(data.active_session.ttl_seconds || 0);
+          setIsExpired((data.active_session.ttl_seconds || 0) <= 0);
         }
       }
     } catch (err: any) {
@@ -125,20 +141,21 @@ export function FacultyPage() {
   };
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(selectedSection);
     return () => {
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
     };
-  }, []);
+  }, [selectedSection]);
 
   // Countdown timer effect
   useEffect(() => {
-    if (activeSession && remainingSeconds > 0) {
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    if (activeSession && !isExpired) {
       countdownTimerRef.current = setInterval(() => {
         setRemainingSeconds((prev) => {
           if (prev <= 1) {
-            clearInterval(countdownTimerRef.current!);
+            if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
             setIsExpired(true);
             return 0;
           }
@@ -149,48 +166,66 @@ export function FacultyPage() {
     return () => {
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
     };
-  }, [activeSession]);
+  }, [activeSession?.session_id, isExpired]);
 
-  // Polling attendees effect
+  // Live polling attendees effect (2s interval, uncached, server-synced timer)
   useEffect(() => {
-    if (activeSession?.session_id) {
-      const pollAttendees = async () => {
-        try {
-          const res = await api.get(`/api/session-attendees/${activeSession.session_id}`);
-          if (res.success) {
-            if (res.is_expired) {
-              setIsExpired(true);
-            }
-            const students: StudentItem[] = res.students || [];
+    if (!activeSession?.session_id) return;
+    let cancelled = false;
+    const activeSection = String(activeSession.section || '').trim().toUpperCase();
 
-            // Detect new scans
-            let hasNewScan = false;
-            students.forEach((s) => {
-              if (s.is_present && !knownScansRef.current.has(s.user_id)) {
-                knownScansRef.current.add(s.user_id);
-                hasNewScan = true;
-              }
-            });
-
-            if (hasNewScan && knownScansRef.current.size > 0) {
-              playCheckinChime();
-            }
-
-            if (res.violations_count !== undefined) {
-              setSessionViolationsCount(res.violations_count);
-            }
-
-            setSessionAttendees(students);
+    const pollAttendees = async () => {
+      try {
+        const res = await api.get(`/api/session-attendees/${activeSession.session_id}`, {
+          cache: 'no-store',
+        });
+        if (cancelled) return;
+        if (res.success) {
+          setPollError(null);
+          if (typeof res.seconds_remaining === 'number') {
+            setRemainingSeconds(res.seconds_remaining);
           }
-        } catch {
-          // ignore transient poll error
-        }
-      };
+          if (res.is_expired) {
+            setIsExpired(true);
+          }
+          const serverSection = String(res.section || activeSection).trim().toUpperCase();
+          const students: StudentItem[] = (res.students || []).filter(
+            (s: StudentItem) => !serverSection || String(s.section || serverSection).trim().toUpperCase() === serverSection
+          );
 
-      pollAttendees();
-      pollingTimerRef.current = setInterval(pollAttendees, 3000);
-    }
+          // Detect new check-ins
+          let hasNewScan = false;
+          students.forEach((s) => {
+            if (s.is_present && !knownScansRef.current.has(s.user_id)) {
+              knownScansRef.current.add(s.user_id);
+              hasNewScan = true;
+            }
+          });
+
+          if (hasNewScan && knownScansRef.current.size > 0) {
+            playCheckinChime();
+          }
+
+          if (res.violations_count !== undefined) {
+            setSessionViolationsCount(res.violations_count);
+          }
+
+          setSessionAttendees(students);
+          setLastUpdated(new Date().toLocaleTimeString());
+        } else {
+          setPollError(res.message || 'Unable to refresh live roster.');
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setPollError(err?.message || 'Live updates temporarily unavailable.');
+        }
+      }
+    };
+
+    pollAttendees();
+    pollingTimerRef.current = setInterval(pollAttendees, 2000);
     return () => {
+      cancelled = true;
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
     };
   }, [activeSession?.session_id]);
@@ -209,7 +244,14 @@ export function FacultyPage() {
       });
 
       if (res.success) {
+        if (!Number.isInteger(res.session_id)) {
+          alert('The server did not return a valid session ID. Attendance was not started.');
+          return;
+        }
         knownScansRef.current.clear();
+        setSessionAttendees([]);
+        setPollError(null);
+        setLastUpdated(null);
         setActiveSession(res);
         setRemainingSeconds(res.ttl_seconds || 60);
         setIsExpired(false);
@@ -284,10 +326,29 @@ export function FacultyPage() {
     }
   };
 
-  // Filter and search attendees
+  // Strict section-scoped standby list and live attendees
+  const normalizedSelectedSection = selectedSection.trim().toUpperCase();
+  const standbyStudents = studentsMasterList.filter((s) => {
+    const sec = String(s.section || '').trim().toUpperCase();
+    if (normalizedSelectedSection && sec !== normalizedSelectedSection) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.roll_number || '').toLowerCase().includes(q) ||
+        String(s.scholar_number || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const enrolledInSelectedSection = studentsMasterList.filter(
+    (s) => !normalizedSelectedSection || String(s.section || '').trim().toUpperCase() === normalizedSelectedSection
+  ).length;
+
   const presentCount = sessionAttendees.filter((s) => s.is_present).length;
   const absentCount = sessionAttendees.filter((s) => !s.is_present).length;
-  const totalCount = sessionAttendees.length;
+  const totalCount = activeSession ? sessionAttendees.length : enrolledInSelectedSection;
   const turnoutPct = totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : 0;
 
   const filteredAttendees = sessionAttendees.filter((s) => {
@@ -302,6 +363,10 @@ export function FacultyPage() {
     }
     return true;
   });
+
+  const sectionSubjects = subjects.filter(
+    (sub) => !selectedSection || !sub.section || sub.section.trim().toUpperCase() === normalizedSelectedSection
+  );
 
   return (
     <main className="min-h-content bg-canvas">
@@ -370,13 +435,16 @@ export function FacultyPage() {
                       onChange={(e) => setSelectedSubjectId(e.target.value)}
                       className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
                     >
-                      {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).map((sub) => (
+                      {sectionSubjects.length === 0 && (
+                        <option value="">No courses for Section {selectedSection}</option>
+                      )}
+                      {sectionSubjects.map((sub) => (
                         <option key={sub.subject_id} value={sub.subject_id}>
                           {sub.subject_code} - {sub.subject_name} (Sem {sub.semester || 5}{sub.section ? ` · Sec ${sub.section}` : ''})
                         </option>
                       ))}
                     </select>
-                    {subjects.filter((sub) => !selectedSection || sub.section === selectedSection).length === 0 && (
+                    {sectionSubjects.length === 0 && (
                       <p className="mt-2 text-xs text-muted">No courses registered for Section {selectedSection}. Click &quot;Manage Subjects&quot; to add one.</p>
                     )}
                   </>
@@ -417,7 +485,7 @@ export function FacultyPage() {
               <Button
                 className="w-full py-3.5"
                 onClick={handleGenerateSession}
-                disabled={subjects.length === 0}
+                disabled={sectionSubjects.length === 0 || !selectedSubjectId}
               >
                 <Icon name="qr" className="size-4" />{' '}
                 {activeSession ? 'Generate New Session Code' : 'Generate Dynamic Attendance QR Code'}
@@ -554,8 +622,8 @@ export function FacultyPage() {
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
             label="Enrolled"
-            value={studentsMasterList.length}
-            detail="Registered students"
+            value={activeSession ? totalCount : enrolledInSelectedSection}
+            detail={`Section ${activeSession?.section || selectedSection} students`}
             icon="users"
           />
           <MetricCard
@@ -588,8 +656,15 @@ export function FacultyPage() {
               <Title size="card">
                 Live Classroom Roster {activeSession?.section ? `— Section ${activeSession.section}` : selectedSection ? `— Section ${selectedSection}` : ''}
               </Title>
-              <div className="mt-1 text-xs text-muted">
-                Updates dynamically with audible chime upon verified student scan
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span>Updates dynamically with audible chime upon verified student scan</span>
+                {activeSession && (
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    pollError ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success'
+                  }`}>
+                    {pollError ? `⚠ ${pollError}` : `● Live${lastUpdated ? ` · ${lastUpdated}` : ''}`}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -710,8 +785,8 @@ export function FacultyPage() {
                       </td>
                     </tr>
                   )
-                ) : (
-                  studentsMasterList.map((s, idx) => (
+                ) : standbyStudents.length > 0 ? (
+                  standbyStudents.map((s, idx) => (
                     <tr key={s.user_id || idx} className="hover:bg-soft">
                       <td className="px-5 py-4 font-mono font-semibold text-brand">
                         {s.roll_number || 'N/A'}
@@ -729,6 +804,12 @@ export function FacultyPage() {
                       <td className="px-5 py-4 text-xs text-muted">—</td>
                     </tr>
                   ))
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm text-muted">
+                      No students found for Section {selectedSection}.
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>

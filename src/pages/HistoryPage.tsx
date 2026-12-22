@@ -9,11 +9,14 @@ import { useAuth } from '@/context/AuthContext';
 interface SessionRecord {
   session_id: number;
   session_code: string;
+  section?: string;
+  status?: string;
   created_at_str: string;
   subject_code: string;
   subject_name: string;
   professor_name: string;
   student_count: number;
+  section_student_count?: number;
   rate: number;
 }
 
@@ -156,7 +159,14 @@ export function HistoryPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      <div className="font-semibold text-ink">{sess.subject_code}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-ink">{sess.subject_code}</span>
+                        {sess.section && (
+                          <span className="rounded bg-soft px-1.5 py-0.5 text-[10px] font-bold text-brand">
+                            Sec {sess.section}
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-0.5 text-xs text-muted">{sess.subject_name}</div>
                     </td>
                     <td className="px-5 py-4 text-muted">{sess.professor_name}</td>
