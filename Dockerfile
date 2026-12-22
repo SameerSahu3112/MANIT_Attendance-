@@ -24,8 +24,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+# Create non-root user with a writable home directory.
+# Gunicorn >= 25.1 opens a control socket under $HOME/.gunicorn; the Debian
+# system-user default home (/nonexistent) is not writable and logs
+# "Control server error: [Errno 13] Permission denied" on every boot.
+RUN addgroup --system appgroup \
+    && adduser --system --ingroup appgroup --home /home/appuser appuser \
+    && mkdir -p /home/appuser \
+    && chown appuser:appgroup /home/appuser
+ENV HOME=/home/appuser
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
