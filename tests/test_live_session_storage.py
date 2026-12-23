@@ -207,7 +207,7 @@ class LiveSessionStorageTests(unittest.TestCase):
         self.assertEqual(record["Status"], "Present")
         self.assertNotEqual(record["Verified Scan Time"], "—")
 
-    def test_professor_login_syncs_existing_json_students_and_subjects(self):
+    def test_professor_login_migrates_subjects_but_never_imports_students(self):
         password_hash = generate_password_hash("secret", method="pbkdf2:sha256:1000")
         json_professor = {
             "user_id": 99,
@@ -246,7 +246,10 @@ class LiveSessionStorageTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         professor_id = response.get_json()["user"]["user_id"]
         self.assertIsInstance(professor_id, int)
-        self.assertEqual(self.db.raw.execute("SELECT COUNT(*) FROM users WHERE role = 'student'").fetchone()[0], 1)
+        # Students must NEVER be imported from the JSON seed roster — the live
+        # roster is Neon-only and populated via registration.
+        self.assertEqual(self.db.raw.execute("SELECT COUNT(*) FROM users WHERE role = 'student'").fetchone()[0], 0)
+        # Legacy subjects for the professor are still migrated.
         subject = self.db.raw.execute("SELECT professor_id FROM subjects WHERE subject_code = 'CS-FALLBACK'").fetchone()
         self.assertEqual(subject[0], professor_id)
 

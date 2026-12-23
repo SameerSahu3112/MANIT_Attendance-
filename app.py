@@ -212,6 +212,62 @@ def invalidate_students_cache():
     cache.cache_delete_prefix("prof_dash:")
 
 
+# -------------------------------------------------------------
+# Registration Validation (seed roster is a whitelist, never a live roster)
+# -------------------------------------------------------------
+def load_authorized_roster():
+    """Load the official seed roster (data/students.json) used ONLY to validate
+    new registrations. Returns a mapping of scholar_number -> {roll_number, section}.
+
+    The seeded roster is never shown on the site; it exists purely so registration
+    can reject fabricated or malformed entries (e.g. roll number "115")."""
+    roster = {}
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "students.json")
+    try:
+        with open(path) as handle:
+            students = json.load(handle)
+        for student in students:
+            scholar = normalize_scholar_number(student.get("scholar_number"))
+            if scholar:
+                roster[scholar] = {
+                    "roll_number": normalize_roll_number(student.get("roll_number")),
+                    "section": (student.get("section") or "").strip().upper(),
+                }
+    except Exception as exc:
+        current_app.logger.error("Could not load authorized roster for validation: %s", exc)
+    return roster
+
+
+def validate_student_registration(roll_number, scholar_number, section):
+    """Validate a registration against the official seed roster and the strict
+    MANIT roll-number format. Returns ``(ok: bool, message: str)``."""
+    roll_number = (roll_number or "").strip().upper()
+    section = (section or "").strip().upper()
+
+    # 1. Strict MANIT roll-number format: two digits + section letter + digits (26J001).
+    if not re.fullmatch(r"\d{2}[A-Z]\d+", roll_number):
+        return False, (
+            "Invalid roll number format. Use the MANIT format such as 26J001 "
+            "(two digits, a section letter, then the roll digits)."
+        )
+
+    # 2. The section letter embedded in the roll number must match the chosen section.
+    if roll_number[2] != section:
+        return False, f"Roll number section ({roll_number[2]}) does not match selected section ({section})."
+
+    # 3. The scholar number must exist in the official (seed) records.
+    record = load_authorized_roster().get(normalize_scholar_number(scholar_number))
+    if record is None:
+        return False, "This scholar number is not in the official student records. Please contact your administrator."
+
+    # 4. Roll number and section must match the official record for that scholar number.
+    if record["roll_number"] != roll_number:
+        return False, "Roll number does not match the official records for this scholar number."
+    if record["section"] != section:
+        return False, "Section does not match the official records for this scholar number."
+
+    return True, ""
+
 
 # -------------------------------------------------------------
 # Wi-Fi Gatekeeper Middleware
@@ -431,57 +487,16 @@ def release_browser_login(user_id, browser_id):
 
 
 def sync_json_fallback_data(db, professor_id, legacy_professor_id=None):
-    """Copy existing JSON fallback records into PostgreSQL without overwriting DB rows.
+    """Migrate a legacy JSON professor's *subjects* into PostgreSQL.
 
-    The database roster is only seeded from JSON when it is still empty. Once the
-    database holds students it is the source of truth, so JSON entries are never
-    re-imported (this prevents intentionally removed students from resurfacing).
+    Students are deliberately NEVER imported here. The live roster lives only in
+    Neon and is populated exclusively through registration, which is validated
+    against the seed roster in data/students.json (a whitelist used to reject bad
+    entries, not a data source). This guarantees seeded or intentionally removed
+    students can never resurface on the site — even if the database is empty.
     """
     cursor = db.cursor()
     try:
-        cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'student'")
-        row = cursor.fetchone()
-        existing_students = (row[0] if row else 0)
-
-        students = []
-        if existing_students == 0:
-            for student in student_store._load():
-                scholar_number = normalize_scholar_number(student.get("scholar_number"))
-                email = (student.get("email") or "").strip().lower()
-                if not scholar_number or not email or not student.get("password"):
-                    continue
-                students.append((
-                    student.get("name") or "Student",
-                    email,
-                    student["password"],
-                    student.get("roll_number") or scholar_number[-3:],
-                    scholar_number,
-                    student.get("department") or "Computer Science & Engineering",
-                    (student.get("section") or "A").strip().upper(),
-                ))
-        else:
-            current_app.logger.info(
-                "Database already holds %d students; skipping JSON roster import.",
-                existing_students,
-            )
-
-        cursor.execute("SELECT scholar_number FROM users WHERE role = 'student'")
-        existing_scholars = {
-            normalize_scholar_number(row[0])
-            for row in cursor.fetchall()
-            if row and row[0]
-        }
-        pending_students = [row for row in students if row[4] not in existing_scholars]
-
-        # Batch inserts avoid hundreds of individual round trips on the first login.
-        for offset in range(0, len(pending_students), 100):
-            batch = pending_students[offset:offset + 100]
-            values_sql = ", ".join(["(%s, %s, %s, 'student', %s, %s, %s, %s)"] * len(batch))
-            params = [value for row in batch for value in row]
-            cursor.execute("""
-                INSERT INTO users (name, email, password, role, roll_number, scholar_number, department, section)
-                VALUES """ + values_sql + " ON CONFLICT DO NOTHING", params)
-
         if legacy_professor_id is not None:
             for subject in subjects_store.list_subjects(legacy_professor_id):
                 cursor.execute("""
@@ -1475,11 +1490,57 @@ def api_auth_me():
     return jsonify({"authenticated": True, "user": user})
 
 
+def _professor_has_live_session(prof_id):
+    """True when the professor has an attendance session whose timer is still running.
+
+    Used to lock logout while a class QR is active. Fails open (returns False) on
+    database errors so a transient glitch can never permanently lock a professor out.
+    """
+    db = get_connection()
+    if isinstance(db, _NullConnection):
+        return False
+    cursor = None
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT expires_at FROM sessions WHERE professor_id = %s AND status = 'active'",
+            (prof_id,),
+        )
+        now = utc_now()
+        for row in (cursor.fetchall() or []):
+            expires_at = parse_datetime(row.get("expires_at"))
+            if expires_at and expires_at > now:
+                return True
+        return False
+    except Exception as exc:
+        current_app.logger.warning("Could not check live session for logout lock: %s", exc)
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+        db.close()
+
+
 @app.route("/api/auth/logout", methods=["POST", "GET"])
 def api_auth_logout():
-    """Clear session and log out."""
-    audit_log("logout", user_id=session.get("user_id"), role=session.get("role"), ip=get_real_client_ip())
-    release_browser_login(session.get("user_id"), session.get("browser_id"))
+    """Clear session and log out.
+
+    Professors cannot log out while a class QR session is still running (the
+    timer has not hit zero) so a live class is never interrupted accidentally.
+    Students are unaffected. The check fails open on database errors.
+    """
+    user_id = session.get("user_id")
+    role = session.get("role")
+    if role == "professor" and user_id and _professor_has_live_session(user_id):
+        audit_log("logout_blocked_live_session", user_id=user_id, ip=get_real_client_ip())
+        return jsonify({
+            "success": False,
+            "code": "CLASS_SESSION_ACTIVE",
+            "message": "You cannot log out while a class QR session is running. Wait for the timer to finish, then try again.",
+        }), 409
+
+    audit_log("logout", user_id=user_id, role=role, ip=get_real_client_ip())
+    release_browser_login(user_id, session.get("browser_id"))
     session.clear()
     return jsonify({"success": True, "message": "Logged out successfully"})
 
@@ -1751,9 +1812,12 @@ def api_student_login():
 @limiter.limit("5/hour", key_func=get_login_rate_limit_key)
 @limiter.limit("2000/day")
 def api_student_register():
-    """API endpoint for student registration."""
+    """API endpoint for student registration.
+
+    New students are stored in Neon (the live roster). The seeded roster in
+    data/students.json is used ONLY to validate that the registrant is an
+    official student with a well-formed roll number."""
     data = request.get_json() or {}
-    import re as _re
     name = (data.get("name") or "").strip()
     roll_number = (data.get("roll_number") or "").strip().upper()
     scholar_number = normalize_scholar_number(data.get("scholar_number") or roll_number)
@@ -1766,14 +1830,7 @@ def api_student_register():
     password = data.get("password") or ""
     confirm_password = data.get("confirm_password") or ""
 
-    # Strict rule: roll number format 26<SECTION><roll> must match selected section
-    m = _re.match(r"^\d{2}([A-Z])\d+$", roll_number)
-    if roll_number and m:
-        roll_section = m.group(1)
-        if roll_section != section:
-            return jsonify({"success": False, "message": f"Roll number section ({roll_section}) does not match selected section ({section})."}), 400
-
-    if not name or not scholar_number or not email or not password:
+    if not name or not roll_number or not scholar_number or not email or not password:
         return jsonify({"success": False, "message": "All fields are required"}), 400
 
     if len(password) < 6:
@@ -1781,6 +1838,11 @@ def api_student_register():
 
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
+
+    # Reject malformed roll numbers and anyone not in the official seed records.
+    valid, message = validate_student_registration(roll_number, scholar_number, section)
+    if not valid:
+        return jsonify({"success": False, "message": message}), 400
 
     # Try database first (if available), else fall back to JSON store
     db = get_connection()
