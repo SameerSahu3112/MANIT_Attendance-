@@ -1,0 +1,103 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend tests (Python 3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run test suite
+        env:
+          # Hermetic test environment: no DATABASE_URL/REDIS_URL, so the app
+          # runs fully mocked. SECRET_KEY is fixed for determinism.
+          APP_ENV: test
+          SECRET_KEY: ci-only-deterministic-secret-key-0000000000000000
+          FLASK_DEBUG: "false"
+          ENABLE_DEBUG_ENDPOINTS: "false"
+        run: python -m unittest discover -s tests -t . -v
+
+  frontend:
+    name: Frontend typecheck & build (Node 20)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+          retention-days: 7
+
+  docker-verify:
+    name: Production Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t manit-attendance:ci .
+
+      - name: Smoke-test image (import app)
+        run: docker run --rm manit-attendance:ci python -c "import app; print('app import OK')"
+
+  deploy:
+    name: Deploy to Render
+    needs: [backend-tests, frontend, docker-verify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL secret is not set - skipping explicit deploy."
+            echo "Render auto-deploys from main when the repo is connected."
+            echo "To gate deploys behind this CI pipeline, add the secret in repo Settings > Secrets"
+            echo "and disable Render's automatic deploys."
+            exit 0
+          fi
+          curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Render deploy triggered."

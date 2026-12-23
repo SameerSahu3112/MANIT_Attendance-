@@ -54,3 +54,47 @@ Nginx (port 80)  ── edge rate limiting, gzip, security headers, static cachi
 - Keep `ENABLE_DEBUG_ENDPOINTS=false` (Nginx also returns `404` for `/debug*`).
 - Set `SESSION_COOKIE_SECURE=true` behind HTTPS termination.
 - Set `TRUSTED_PROXY_IPS` to your exact reverse proxy CIDR(s).
+
+## Endpoint Access Control
+
+- **`/health`, `/healthz`** — public liveness probes; return only `{"status":"ok"}`.
+- **`/health/ready`** — returns `200`/`503` for the load balancer, but database/cache
+  internals are disclosed **only** to authenticated professors or callers presenting a
+  valid `X-Health-Token` header (set `HEALTH_CHECK_TOKEN`). Anonymous probes see just
+  the aggregate status, so internals are never public.
+- **`/debug*` endpoints** — double-gated: they `404` unless `ENABLE_DEBUG_ENDPOINTS=true`
+  **and** the caller is an authenticated professor. Nginx additionally blocks them at the
+  edge. `/debug-wifi` stays reachable (the blocked-page UI needs it) and exposes no
+  secrets.
+
+## Security Headers
+
+Every response carries: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+`Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`,
+`Strict-Transport-Security` (production), and a **Content-Security-Policy** that locks
+scripts to same-origin bundles (`script-src 'self'`, no inline/eval), permits inline
+styles for the UI framework, and allows `data:`/`blob:` images for QR codes and camera
+captures. A sanitized `X-Request-ID` is echoed on every response for tracing.
+
+## Observability
+
+- **Structured logging** (`logging_config.py`): single-line, UTC-timestamped records on
+  stdout with level, logger name, and a per-request correlation ID (`rid=...`) that
+  honours a safe inbound `X-Request-ID`. Control verbosity with `LOG_LEVEL`.
+- **Audit log**: security-relevant events (login success/failure, logout, attendance
+  marked, session created) are emitted as `AUDIT <event> key=value ...` records. No
+  passwords or secrets are ever logged.
+
+## CI/CD
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `main`:
+
+1. **backend-tests** — installs requirements and runs the hermetic `unittest` suite
+   (no database or network required).
+2. **frontend** — `npm ci`, TypeScript type-check (`tsc --noEmit`), and `vite build`.
+3. **docker-verify** — builds the production Docker image and smoke-tests `import app`.
+4. **deploy** — on `main` only, and only if all checks pass, triggers a Render deploy
+   hook. Set the `RENDER_DEPLOY_HOOK_URL` repository secret to enable it; if unset the
+   step is skipped (Render's own auto-deploy from `main` still applies).
+
+`.github/dependabot.yml` opens weekly update PRs for pip, npm, Docker, and Actions.
