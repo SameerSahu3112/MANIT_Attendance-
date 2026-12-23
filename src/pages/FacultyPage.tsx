@@ -7,6 +7,7 @@ import { Field, SelectField } from '@/components/ui/Fields';
 import { Icon } from '@/components/ui/Icon';
 import { api } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
+import { useClassSession } from '@/context/ClassSessionContext';
 
 interface Subject {
   subject_id: number;
@@ -32,6 +33,7 @@ interface StudentItem {
 export function FacultyPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { setSessionActive } = useClassSession();
 
   // Dashboard Data
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -167,6 +169,14 @@ export function FacultyPage() {
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
     };
   }, [activeSession?.session_id, isExpired]);
+
+  // Sync the global class-session flag so the header can lock logout while the
+  // QR timer is running. Only acts once a session exists; clears on expiry.
+  useEffect(() => {
+    if (activeSession) {
+      setSessionActive(!isExpired);
+    }
+  }, [activeSession, isExpired, setSessionActive]);
 
   // Live polling attendees effect (2s interval, uncached, server-synced timer)
   useEffect(() => {

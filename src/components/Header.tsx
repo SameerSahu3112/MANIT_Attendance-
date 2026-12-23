@@ -4,6 +4,7 @@ import { Brand } from './ui/Brand';
 import { Button } from './ui/Button';
 import { Icon, IconName } from './ui/Icon';
 import { useAuth } from '@/context/AuthContext';
+import { useClassSession } from '@/context/ClassSessionContext';
 
 interface HeaderProps {
   dark: boolean;
@@ -13,8 +14,15 @@ interface HeaderProps {
 export function Header({ dark, setDark }: HeaderProps) {
   const [open, setOpen] = useState(false);
   const { user, logout } = useAuth();
+  const { sessionActive } = useClassSession();
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Professors cannot sign out while a class QR session timer is running.
+  const logoutLocked = Boolean(sessionActive && user?.role === 'professor');
+  const logoutHint = logoutLocked
+    ? 'You cannot log out while a class QR session is running. Wait for the timer to finish.'
+    : undefined;
 
   const allLinks: { label: string; path: string; icon: IconName }[] = [
     { label: 'Home', path: '/', icon: 'home' },
@@ -28,8 +36,11 @@ export function Header({ dark, setDark }: HeaderProps) {
   const links = allLinks.filter((link) => link.path !== '/history' || user?.role === 'professor');
 
   const handleLogout = async () => {
-    await logout();
-    navigate('/');
+    if (logoutLocked) return;
+    const res = await logout();
+    if (res.success) {
+      navigate('/');
+    }
   };
 
   return (
@@ -83,8 +94,16 @@ export function Header({ dark, setDark }: HeaderProps) {
                 variant="secondary"
                 className="border-white-faint bg-white-faint text-white hover:bg-white-soft py-1.5 px-3 text-xs"
                 onClick={handleLogout}
+                disabled={logoutLocked}
+                title={logoutHint}
               >
-                Sign out
+                {logoutLocked ? (
+                  <>
+                    <Icon name="lock" className="size-3.5" /> In session
+                  </>
+                ) : (
+                  'Sign out'
+                )}
               </Button>
             </div>
           ) : (
@@ -154,8 +173,16 @@ export function Header({ dark, setDark }: HeaderProps) {
                     handleLogout();
                     setOpen(false);
                   }}
+                  disabled={logoutLocked}
+                  title={logoutHint}
                 >
-                  Sign out ({user.name})
+                  {logoutLocked ? (
+                    <>
+                      <Icon name="lock" className="size-4" /> In session
+                    </>
+                  ) : (
+                    `Sign out (${user.name})`
+                  )}
                 </Button>
               </>
             ) : (

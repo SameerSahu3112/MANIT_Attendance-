@@ -35,7 +35,7 @@ interface AuthContextType {
     password: string;
     confirm_password?: string;
   }) => Promise<{ success: boolean; message?: string }>;
-  logout: () => Promise<void>;
+  logout: () => Promise<{ success: boolean; message?: string; code?: string }>;
   refreshUser: () => Promise<void>;
 }
 
@@ -116,11 +116,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = async () => {
+  const logout = async (): Promise<{ success: boolean; message?: string; code?: string }> => {
     try {
       await api.post('/api/auth/logout');
-    } finally {
       setUser(null);
+      return { success: true };
+    } catch (err: any) {
+      // The server may reject logout (e.g. a live class session is running).
+      // Keep the user signed in and surface the reason.
+      return { success: false, message: err.message || 'Logout failed', code: err.code };
     }
   };
 
