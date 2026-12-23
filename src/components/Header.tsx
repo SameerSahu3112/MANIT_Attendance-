@@ -16,13 +16,16 @@ export function Header({ dark, setDark }: HeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const links: { label: string; path: string; icon: IconName }[] = [
+  const allLinks: { label: string; path: string; icon: IconName }[] = [
     { label: 'Home', path: '/', icon: 'home' },
     { label: 'Professor', path: user?.role === 'professor' ? '/professor' : '/professor/login', icon: 'book' },
     { label: 'Student', path: user?.role === 'student' ? '/student' : '/student/login', icon: 'user' },
     { label: 'History & reports', path: '/history', icon: 'history' },
-    ...(user?.role === 'professor' ? [{ label: 'Page Monitor', path: '/professor/page-violations', icon: 'alert' as IconName }] : []),
-  ].filter((link) => link.path !== '/history' || user?.role === 'professor');
+  ];
+  if (user?.role === 'professor') {
+    allLinks.push({ label: 'Page Monitor', path: '/professor/page-violations', icon: 'alert' });
+  }
+  const links = allLinks.filter((link) => link.path !== '/history' || user?.role === 'professor');
 
   const handleLogout = async () => {
     await logout();

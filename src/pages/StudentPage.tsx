@@ -214,7 +214,7 @@ export function StudentPage() {
     setScannerActive(false);
   };
 
-  const studentName = studentInfo?.name || user?.name || 'Student';
+  const studentName: string = studentInfo?.name || user?.name || 'Student';
   const scholarNo = studentInfo?.scholar_number || user?.scholar_number || 'N/A';
   const rollNo = studentInfo?.roll_number || user?.roll_number || 'N/A';
   const department = studentInfo?.department || user?.department || 'Computer Science & Engineering';
