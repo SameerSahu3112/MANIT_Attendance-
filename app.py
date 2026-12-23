@@ -6,13 +6,14 @@ import csv
 import re
 import secrets
 import os
+import time
 import ipaddress
 import hashlib
 import hmac
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory, current_app
+from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response, send_from_directory, current_app, g
 import qrcode
 from psycopg2 import IntegrityError as PostgresIntegrityError
 from werkzeug.exceptions import HTTPException
@@ -21,6 +22,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config import Config
 from db import get_connection, init_db, parse_datetime, utc_now, ping_db, _NullConnection
 from rate_limiter import create_limiter
+import logging_config
 import wifi_manager
 import cache
 import student_store
@@ -30,10 +32,24 @@ import subjects_store
 app = Flask(__name__)
 app.config.from_object(Config)
 
+# Configure structured, request-correlated logging before anything logs.
+logging_config.setup_logging(app.config.get("LOG_LEVEL"))
+logger = app.logger
+
+
+def audit_log(event, **fields):
+    """Emit a structured, security-relevant audit record (never logs secrets)."""
+    details = " ".join(
+        f"{key}={value}" for key, value in fields.items() if value is not None and value != ""
+    )
+    logger.info("AUDIT %s%s", event, f" {details}" if details else "")
+
+
 @app.route("/debug", methods=["GET"])
 def debug():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     return {"status": "ok"}
 
 # Initialize the PostgreSQL schema and indexes during import for Gunicorn workers.
@@ -121,6 +137,55 @@ limiter = create_limiter(
     headers_enabled=True,
     swallow_errors=Config.RATELIMIT_FAIL_OPEN,
 )
+
+
+# -------------------------------------------------------------
+# Request Lifecycle: correlation ID + access timing
+# -------------------------------------------------------------
+@app.before_request
+def assign_request_correlation_id():
+    """Attach a correlation ID to every request for log tracing.
+
+    Runs before all other handlers so every log line — including rejections —
+    carries the same request ID, and echoes it back on the response.
+    """
+    inbound = logging_config.sanitize_inbound_request_id(request.headers.get("X-Request-ID"))
+    request_id = inbound or logging_config.new_request_id()
+    logging_config.set_request_id(request_id)
+    g.request_id = request_id
+    g.request_started = time.monotonic()
+    return None
+
+
+def _debug_access_denied():
+    """Gate internal diagnostics: 404 when disabled, 403 for non-professors.
+
+    Debug endpoints are off by default (ENABLE_DEBUG_ENDPOINTS) and, even when
+    explicitly enabled, are restricted to authenticated professors so they can
+    never be exposed to anonymous scanners in any environment.
+    """
+    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
+        return jsonify({"success": False, "message": "Not found"}), 404
+    if session.get("role") != "professor" or not session.get("user_id"):
+        current_app.logger.warning(
+            "Unauthenticated debug probe from %s", get_real_client_ip()
+        )
+        return jsonify({"success": False, "message": "Forbidden"}), 403
+    return None
+
+
+def _health_details_authorized():
+    """True when the caller may read full /health/ready diagnostics.
+
+    Anonymous probes (including the hosting load balancer) receive only the
+    up/down status. Detailed database/cache internals are revealed solely to
+    authenticated professors or holders of the configured health token.
+    """
+    if session.get("role") == "professor" and session.get("user_id"):
+        return True
+    expected = current_app.config.get("HEALTH_CHECK_TOKEN", "")
+    supplied = request.headers.get("X-Health-Token", "")
+    return bool(expected) and bool(supplied) and secrets.compare_digest(supplied, expected)
 
 
 def sign_qr_payload(session_id, session_code, token, section, prof_id):
@@ -434,7 +499,7 @@ def sync_json_fallback_data(db, professor_id, legacy_professor_id=None):
         db.commit()
     except Exception as e:
         db.rollback()
-        print(f"[DATABASE SYNC WARNING] Could not sync JSON fallback data: {e}")
+        logger.error("Could not sync JSON fallback data: %s", e)
     finally:
         cursor.close()
 
@@ -475,7 +540,7 @@ def create_database_student_from_json(db, json_student):
         return student
     except Exception as e:
         db.rollback()
-        print(f"[DATABASE SYNC WARNING] Could not sync fallback student: {e}")
+        logger.error("Could not sync fallback student: %s", e)
         return None
     finally:
         cursor.close()
@@ -493,6 +558,23 @@ _NO_STORE_PREFIXES = (
     "/api/professor/page-violations",
     "/api/student/dashboard",
 )
+
+# Content Security Policy for the React SPA and server-rendered pages.
+# Scripts are locked to same-origin bundles (no inline/eval); inline styles are
+# permitted because the UI framework emits them, while data:/blob: images cover
+# the generated QR codes and camera captures.
+_CONTENT_SECURITY_POLICY = "; ".join((
+    "default-src 'self'",
+    "base-uri 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+))
 
 
 @app.after_request
@@ -513,8 +595,16 @@ def after_request(response):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
     if current_app.config.get("IS_PRODUCTION"):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    # Echo the correlation ID so clients and upstream proxies can trace it.
+    request_id = getattr(g, "request_id", None)
+    if request_id:
+        response.headers["X-Request-ID"] = request_id
 
     # Never cache live attendance, auth, or mutable endpoints
     if any(request.path.startswith(prefix) for prefix in _NO_STORE_PREFIXES):
@@ -550,8 +640,9 @@ def serve_react_assets(path):
 
 @app.route("/debug-dist")
 def debug_dist():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     import os as _os
     info = {"DIST_DIR": DIST_DIR, "exists": _os.path.exists(DIST_DIR)}
     if _os.path.exists(DIST_DIR):
@@ -570,7 +661,7 @@ def index():
     if should_serve_react():
         return send_from_directory(DIST_DIR, "index.html")
     net_info = wifi_manager.get_network_summary()
-    print(f"[DEBUG] Index page - enforce_wifi_restriction: {net_info.get('enforce_wifi_restriction')}")
+    logger.debug("Index page - enforce_wifi_restriction: %s", net_info.get("enforce_wifi_restriction"))
     return render_template("index.html", wifi_info=net_info)
 
 @app.route("/health")
@@ -581,18 +672,25 @@ def health():
 
 @app.route("/health/ready")
 def health_ready():
+    """Readiness probe for the hosting load balancer.
+
+    Always returns 200 (ready) or 503 (degraded) so platform health checks keep
+    working, but only discloses database/cache internals to authorized callers
+    (authenticated professors or a valid X-Health-Token). Anonymous probes see
+    only the aggregate status.
+    """
     db_ok, db_status = ping_db()
     if not db_ok and not os.environ.get("DATABASE_URL"):
         # Distinguish a missing configuration from a failed connection.
         db_status = "not_configured"
     cache_ok, cache_status = cache.cache_ping()
     ready = db_ok and (cache_ok or not current_app.config.get("IS_PRODUCTION"))
-    status_code = 200 if ready else 503
-    return jsonify({
-        "status": "ready" if ready else "degraded",
-        "database": db_status,
-        "cache": cache_status,
-    }), status_code
+
+    payload = {"status": "ready" if ready else "degraded"}
+    if _health_details_authorized():
+        payload["database"] = db_status
+        payload["cache"] = cache_status
+    return jsonify(payload), (200 if ready else 503)
 
 
 @app.errorhandler(HTTPException)
@@ -617,16 +715,18 @@ def handle_exception(e):
 
 @app.route("/debug-db")
 def debug_db():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     ok, status = ping_db()
     return jsonify({"ok": ok, "status": status}), (200 if ok else 503)
 
 
 @app.route("/debug-students")
 def debug_students():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     import json as _j, os as _o
     info = {}
     db = get_connection()
@@ -658,8 +758,9 @@ def debug_students():
 
 @app.route("/debug-users")
 def debug_users():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     info = {}
     db = get_connection()
     if not isinstance(db, _NullConnection):
@@ -679,8 +780,9 @@ def debug_users():
 
 @app.route("/debug-subjects")
 def debug_subjects():
-    if not current_app.config.get("ENABLE_DEBUG_ENDPOINTS"):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    denied = _debug_access_denied()
+    if denied:
+        return denied
     import json as _j, os as _o
     info = {}
     db = get_connection()
@@ -1376,6 +1478,7 @@ def api_auth_me():
 @app.route("/api/auth/logout", methods=["POST", "GET"])
 def api_auth_logout():
     """Clear session and log out."""
+    audit_log("logout", user_id=session.get("user_id"), role=session.get("role"), ip=get_real_client_ip())
     release_browser_login(session.get("user_id"), session.get("browser_id"))
     session.clear()
     return jsonify({"success": True, "message": "Logged out successfully"})
@@ -1434,6 +1537,7 @@ def api_professor_login():
         user = professor_store.find_professor(email)
     if not user or not password_matches(user.get("password"), password):
         db.close()
+        audit_log("professor_login_failure", email=email, ip=get_real_client_ip())
         return jsonify({"success": False, "message": "Invalid faculty email or password"}), 401
 
     if use_db and current_app.config["ALLOW_JSON_FALLBACK"]:
@@ -1474,6 +1578,7 @@ def api_professor_login():
     session["department"] = user.get("department", "Computer Science & Engineering")
     session["professor_id_code"] = user.get("professor_id_code") or f"PROF-MANIT-{user['user_id']}"
     session["browser_id"] = browser_id
+    audit_log("professor_login_success", user_id=user["user_id"], email=user["email"], ip=get_real_client_ip())
     return jsonify({
         "success": True,
         "message": "Login successful",
@@ -1601,6 +1706,7 @@ def api_student_login():
         user = student_store.find_student(identifier)
     if not user or not password_matches(user.get("password"), password):
         db.close()
+        audit_log("student_login_failure", identifier=identifier, ip=get_real_client_ip())
         return jsonify({"success": False, "message": "Invalid scholar number or password"}), 401
 
     if use_db and current_app.config["ALLOW_JSON_FALLBACK"] and not from_database:
@@ -1624,6 +1730,7 @@ def api_student_login():
     session["department"] = user.get("department", "Computer Science & Engineering")
     session["section"] = user.get("section", "A")
     session["browser_id"] = browser_id
+    audit_log("student_login_success", user_id=user["user_id"], email=user["email"], ip=get_real_client_ip())
     return jsonify({
         "success": True,
         "message": "Login successful",
@@ -2298,6 +2405,7 @@ def api_generate_session():
         db.close()
 
     invalidate_history_cache(prof_id)
+    audit_log("session_created", session_id=session_id, professor_id=prof_id, subject_id=subject_id, section=section)
 
     payload = {
         "session_id": session_id,
@@ -2467,6 +2575,13 @@ def api_mark_attendance():
         invalidate_history_cache(sess["professor_id"])
         invalidate_students_cache()
 
+        audit_log(
+            "attendance_marked",
+            session_id=session_id,
+            student_id=student_id,
+            section=session_section,
+            professor_id=sess["professor_id"],
+        )
         return jsonify({
             "success": True,
             "message": "Attendance Recorded Successfully!",

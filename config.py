@@ -58,6 +58,13 @@ class Config:
 
     ENABLE_DEBUG_ENDPOINTS = _env_bool("ENABLE_DEBUG_ENDPOINTS", False)
     ALLOW_JSON_FALLBACK = _env_bool("ALLOW_JSON_FALLBACK", not IS_PRODUCTION)
+
+    # Observability / operations
+    LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
+    # Optional shared secret that allows a monitoring probe to read full
+    # /health/ready diagnostics (database + cache status) without a user
+    # session. Sent as the X-Health-Token request header. Empty disables it.
+    HEALTH_CHECK_TOKEN = os.environ.get("HEALTH_CHECK_TOKEN", "")
     ALLOW_LOCALHOST_WIFI = _env_bool("ALLOW_LOCALHOST_WIFI", not IS_PRODUCTION)
     PROFESSOR_REGISTRATION_CODE = os.environ.get("PROFESSOR_REGISTRATION_CODE", "")
     CORS_ORIGINS = _env_list(

@@ -146,9 +146,13 @@
     {% if not allowed %}
     <p class="hint">If you are already connected to the classroom Wi-Fi, contact your administrator for help.</p>
     {% endif %}
-    <button type="button" onclick="window.location.reload()">
-      {% if allowed %}Continue / refresh{% else %}Retry connection check{% endif %}
-    </button>
+    {# CSP-safe reload: a same-origin GET form re-triggers the network check
+       without any inline JavaScript (which Content-Security-Policy blocks). #}
+    <form method="get" action="" style="margin: 0">
+      <button type="submit">
+        {% if allowed %}Continue / refresh{% else %}Retry connection check{% endif %}
+      </button>
+    </form>
   </main>
 </body>
 </html>
