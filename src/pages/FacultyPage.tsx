@@ -52,6 +52,12 @@ export function FacultyPage() {
   const [activeFilter, setActiveFilter] = useState<'all' | 'present' | 'absent'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Manual attendance (late arrival / missed scan)
+  const [manualRollNumber, setManualRollNumber] = useState('');
+  const [markingManual, setMarkingManual] = useState(false);
+  const [manualFeedback, setManualFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const refreshRosterRef = useRef<(() => void) | null>(null);
+
   // Wi-Fi Modal State
   const [wifiModalOpen, setWifiModalOpen] = useState(false);
   const [wifiInfo, setWifiInfo] = useState({
@@ -232,10 +238,13 @@ export function FacultyPage() {
       }
     };
 
+    // Expose an on-demand refresh so manual attendance marks update instantly.
+    refreshRosterRef.current = pollAttendees;
     pollAttendees();
     pollingTimerRef.current = setInterval(pollAttendees, 2000);
     return () => {
       cancelled = true;
+      refreshRosterRef.current = null;
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
     };
   }, [activeSession?.session_id]);
@@ -271,6 +280,45 @@ export function FacultyPage() {
     } catch (err: any) {
       alert(err.message || 'Failed to generate session.');
     }
+  };
+
+  // Manually mark a student Present by roll number (late arrival / missed scan).
+  // The server re-validates authentication, roll number, and section membership.
+  const markAttendanceManually = async (rawRoll: string) => {
+    const roll = (rawRoll || '').trim().toUpperCase();
+    if (!activeSession?.session_id) {
+      setManualFeedback({ type: 'error', message: 'Start a session first, then add attendance manually.' });
+      return;
+    }
+    if (!roll) {
+      setManualFeedback({ type: 'error', message: 'Enter a roll number.' });
+      return;
+    }
+    setMarkingManual(true);
+    setManualFeedback(null);
+    try {
+      const res = await api.post('/api/mark-attendance-manual', {
+        session_id: activeSession.session_id,
+        roll_number: roll,
+      });
+      if (res.success) {
+        setManualFeedback({ type: 'success', message: res.message });
+        setManualRollNumber('');
+        refreshRosterRef.current?.();
+      } else {
+        setManualFeedback({ type: 'error', message: res.message || 'Could not mark attendance.' });
+      }
+    } catch (err: any) {
+      // The API throws for wrong roll numbers / section mismatches; surface the reason.
+      setManualFeedback({ type: 'error', message: err?.message || 'Could not mark attendance.' });
+    } finally {
+      setMarkingManual(false);
+    }
+  };
+
+  const handleManualAttendanceSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    markAttendanceManually(manualRollNumber);
   };
 
   // Subject CRUD
@@ -736,6 +784,39 @@ export function FacultyPage() {
             </button>
           </div>
 
+          {/* Manual attendance entry — for late arrivals or missed scans */}
+          {activeSession && (
+            <div className="border-b border-line bg-surface px-5 py-3">
+              <form onSubmit={handleManualAttendanceSubmit} className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <Icon name="check" className="size-4 text-brand" /> Late arrival / missed scan?
+                </span>
+                <input
+                  type="text"
+                  placeholder="Roll no. e.g. 26J001"
+                  value={manualRollNumber}
+                  onChange={(e) => setManualRollNumber(e.target.value.toUpperCase())}
+                  disabled={markingManual}
+                  aria-label="Roll number to mark present manually"
+                  className="w-44 rounded-xl border border-line bg-surface px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-brand-soft focus:ring-4 focus:ring-brand-pale disabled:opacity-50"
+                />
+                <Button type="submit" disabled={markingManual || !manualRollNumber.trim()} className="py-2 text-xs">
+                  {markingManual ? 'Marking…' : 'Mark Present'}
+                </Button>
+              </form>
+              {manualFeedback && (
+                <div
+                  role="status"
+                  className={`mt-2 rounded-lg px-3 py-2 text-xs font-medium ${
+                    manualFeedback.type === 'success' ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'
+                  }`}
+                >
+                  {manualFeedback.message}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="overflow-x-auto" role="region" aria-label="Live attendance roster" tabIndex={0}>
             <table className="w-full min-w-table text-left text-sm">
               <thead className="bg-soft text-xs font-bold uppercase tracking-wider text-muted">
@@ -778,6 +859,17 @@ export function FacultyPage() {
                           >
                             {s.is_present ? '🟢 PRESENT' : '🔴 ABSENT'}
                           </span>
+                          {!s.is_present && (
+                            <button
+                              type="button"
+                              onClick={() => markAttendanceManually(s.roll_number || '')}
+                              disabled={markingManual}
+                              title={`Manually mark ${s.name} present for this session`}
+                              className="mt-1.5 block rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-brand transition hover:bg-brand-pale disabled:opacity-50"
+                            >
+                              Mark Present
+                            </button>
+                          )}
                         </td>
                         <td className="px-5 py-4 text-xs text-muted">
                           {s.scanned_at_formatted || '—'}

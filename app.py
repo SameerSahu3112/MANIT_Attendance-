@@ -2327,17 +2327,30 @@ def api_history():
 @app.route("/api/mark-attendance-manual", methods=["POST"])
 @limiter.limit("30/minute", key_func=get_user_rate_limit_key)
 def api_mark_attendance_manual():
-    """Allow professor to manually mark attendance for a student by roll number."""
+    """Manually mark a student Present for a session (late arrival / missed scan).
+
+    Only the authenticated professor who owns the session may use it, and the
+    roll number must belong to a registered student in that session's section.
+    Wrong or malformed roll numbers are rejected with a clear message.
+    """
     authorized, error = require_professor()
     if not authorized:
         return jsonify({"success": False, "message": error}), 401
 
     data = request.get_json() or {}
     session_id = data.get("session_id")
-    roll_number = (data.get("roll_number") or "").strip().upper()
+    roll_number = normalize_roll_number(data.get("roll_number"))
 
     if not session_id or not roll_number:
         return jsonify({"success": False, "message": "Session ID and roll number are required"}), 400
+
+    # First line of defence against typos: roll numbers must match the MANIT
+    # format (e.g. 26J001). This rejects obviously-wrong entries like "115".
+    if not re.fullmatch(r"\d{2}[A-Z]\d+", roll_number):
+        return jsonify({
+            "success": False,
+            "message": f"'{roll_number}' is not a valid roll number. Use the MANIT format, e.g. 26J001.",
+        }), 400
 
     db = get_connection()
     if isinstance(db, _NullConnection):
@@ -2352,27 +2365,38 @@ def api_mark_attendance_manual():
         if not sess:
             return jsonify({"success": False, "message": "Session not found"}), 404
         if sess["professor_id"] != session["user_id"]:
-            return jsonify({"success": False, "message": "Unauthorized for this session"}), 403
+            return jsonify({"success": False, "message": "You are not authorized for this session"}), 403
 
         session_section = (sess.get("section") or "A").strip().upper()
 
+        # The roll number must belong to a REGISTERED student (Neon is the only
+        # source of truth); anything else is a wrong roll number.
         cursor.execute(
-            "SELECT user_id, section FROM users WHERE UPPER(TRIM(roll_number)) = %s AND role = 'student'",
+            "SELECT user_id, name, section FROM users WHERE UPPER(TRIM(roll_number)) = %s AND role = 'student'",
             (roll_number,),
         )
         student = cursor.fetchone()
         if not student:
-            return jsonify({"success": False, "message": f"Student with roll number {roll_number} not found"}), 404
+            return jsonify({
+                "success": False,
+                "message": f"No registered student with roll number {roll_number}. Check the roll number and try again.",
+            }), 404
 
         student_section = (student.get("section") or "A").strip().upper()
         if student_section != session_section:
             return jsonify({
                 "success": False,
-                "message": f"Section mismatch: student is in Section {student_section}, session is for Section {session_section}",
+                "message": f"Roll number {roll_number} belongs to Section {student_section}, but this session is for Section {session_section}.",
             }), 403
 
         student_id = student["user_id"]
         now_utc = utc_now()
+        cursor.execute(
+            "SELECT log_id FROM attendance_logs WHERE session_id = %s AND student_id = %s",
+            (session_id, student_id),
+        )
+        already_marked = cursor.fetchone() is not None
+
         cursor.execute("""
             INSERT INTO attendance_logs (session_id, student_id, section, scanned_at, status)
             VALUES (%s, %s, %s, %s, 'Present')
@@ -2381,7 +2405,23 @@ def api_mark_attendance_manual():
         db.commit()
         invalidate_history_cache(session["user_id"])
         invalidate_students_cache()
-        return jsonify({"success": True, "message": f"Attendance marked for roll number {roll_number}"})
+        audit_log(
+            "manual_attendance_marked",
+            session_id=session_id,
+            student_id=student_id,
+            roll_number=roll_number,
+            professor_id=session["user_id"],
+        )
+
+        if already_marked:
+            message = f"{student['name']} ({roll_number}) was already marked Present for this session."
+        else:
+            message = f"Attendance marked Present for {student['name']} ({roll_number})."
+        return jsonify({
+            "success": True,
+            "message": message,
+            "student": {"name": student["name"], "roll_number": roll_number},
+        })
     except Exception as exc:
         db.rollback()
         current_app.logger.exception("Manual attendance mark failed: %s", exc)
