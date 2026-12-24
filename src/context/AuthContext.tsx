@@ -13,10 +13,18 @@ export interface User {
   professor_id_code?: string;
 }
 
+interface AuthResult {
+  success: boolean;
+  message?: string;
+  code?: string;
+  email?: string;
+  email_verification_required?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  loginStudent: (identifier: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
+  loginStudent: (identifier: string, password: string) => Promise<AuthResult>;
   registerStudent: (data: {
     name: string;
     roll_number: string;
@@ -26,8 +34,8 @@ interface AuthContextType {
     section?: string;
     password: string;
     confirm_password?: string;
-  }) => Promise<{ success: boolean; message?: string }>;
-  loginProfessor: (email: string, password: string) => Promise<{ success: boolean; message?: string; code?: string }>;
+  }) => Promise<AuthResult>;
+  loginProfessor: (email: string, password: string) => Promise<AuthResult>;
   registerProfessor: (data: {
     name: string;
     email: string;
@@ -35,8 +43,10 @@ interface AuthContextType {
     registration_code?: string;
     password: string;
     confirm_password?: string;
-  }) => Promise<{ success: boolean; message?: string }>;
-  logout: () => Promise<{ success: boolean; message?: string; code?: string }>;
+  }) => Promise<AuthResult>;
+  verifyOtp: (email: string, code: string, purpose: string) => Promise<AuthResult>;
+  resendOtp: (email: string, purpose: string) => Promise<AuthResult>;
+  logout: () => Promise<AuthResult>;
   refreshUser: () => Promise<void>;
 }
 
@@ -82,16 +92,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, message: res.message || 'Login failed' };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Login failed', code: err.code };
+      return { success: false, message: err.message || 'Login failed', code: err.code, email: err.data?.email };
     }
   };
 
   const registerStudent = async (formData: any) => {
     try {
       const res = await api.post('/api/auth/student/register', formData);
+      return {
+        success: res.success,
+        message: res.message,
+        email: res.email,
+        email_verification_required: res.email_verification_required,
+      };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Registration failed', code: err.code };
+    }
+  };
+
+  const verifyOtp = async (email: string, code: string, purpose: string) => {
+    try {
+      const res = await api.post('/api/auth/verify-otp', { email, code, purpose });
       return { success: res.success, message: res.message };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Registration failed' };
+      return { success: false, message: err.message || 'Verification failed', code: err.code };
+    }
+  };
+
+  const resendOtp = async (email: string, purpose: string) => {
+    try {
+      const res = await api.post('/api/auth/resend-otp', { email, purpose });
+      return { success: res.success, message: res.message };
+    } catch (err: any) {
+      return { success: false, message: err.message || 'Could not resend code', code: err.code };
     }
   };
 
@@ -104,16 +137,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, message: res.message || 'Login failed' };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Login failed', code: err.code };
+      return { success: false, message: err.message || 'Login failed', code: err.code, email: err.data?.email };
     }
   };
 
   const registerProfessor = async (formData: any) => {
     try {
       const res = await api.post('/api/auth/professor/register', formData);
-      return { success: res.success, message: res.message };
+      return {
+        success: res.success,
+        message: res.message,
+        email: res.email,
+        email_verification_required: res.email_verification_required,
+      };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Registration failed' };
+      return { success: false, message: err.message || 'Registration failed', code: err.code };
     }
   };
 
@@ -138,6 +176,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerStudent,
         loginProfessor,
         registerProfessor,
+        verifyOtp,
+        resendOtp,
         logout,
         refreshUser,
       }}

@@ -10,7 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 export function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { loginStudent, registerStudent, loginProfessor, registerProfessor } = useAuth();
+  const { loginStudent, registerStudent, loginProfessor, registerProfessor, verifyOtp, resendOtp } = useAuth();
 
   // Determine initial role and mode based on current URL path
   const isRegisterInitial = location.pathname.includes('register');
@@ -35,6 +35,12 @@ export function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [registrationCode, setRegistrationCode] = useState('');
 
+  // Email OTP verification (after register, or when login is blocked unverified)
+  const [verifyPrompt, setVerifyPrompt] = useState<{ email: string; purpose: 'student_registration' | 'professor_registration' } | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const departments = [
     'Computer Science & Engineering',
     'Electronics & Communication Engineering',
@@ -45,6 +51,49 @@ export function AuthPage() {
     'Materials & Metallurgical Engineering',
     'Mathematics & Data Science',
   ];
+
+  const startVerification = (
+    emailAddr: string,
+    purpose: 'student_registration' | 'professor_registration',
+  ) => {
+    setVerifyPrompt({ email: emailAddr, purpose });
+    setOtpCode('');
+    setVerifyMsg(null);
+    setError(null);
+  };
+
+  const handleVerifySubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!verifyPrompt) return;
+    setVerifying(true);
+    setVerifyMsg(null);
+    try {
+      const res = await verifyOtp(verifyPrompt.email, otpCode.trim(), verifyPrompt.purpose);
+      if (res.success) {
+        setVerifyPrompt(null);
+        setOtpCode('');
+        setMode('login');
+        setSuccessMsg(res.message || 'Email verified! Please sign in.');
+      } else {
+        setVerifyMsg({ type: 'error', text: res.message || 'Verification failed.' });
+      }
+    } catch (err: any) {
+      setVerifyMsg({ type: 'error', text: err.message || 'Verification failed.' });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!verifyPrompt) return;
+    setVerifyMsg(null);
+    const res = await resendOtp(verifyPrompt.email, verifyPrompt.purpose);
+    setVerifyMsg(
+      res.success
+        ? { type: 'success', text: res.message || 'A new code has been sent.' }
+        : { type: 'error', text: res.message || 'Could not resend code.' },
+    );
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -58,6 +107,8 @@ export function AuthPage() {
           const res = await loginStudent(identifier, password);
           if (res.success) {
             navigate('/student');
+          } else if (res.code === 'EMAIL_NOT_VERIFIED') {
+            startVerification(res.email || '', 'student_registration');
           } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
             navigate('/browser-restricted', { state: { message: res.message } });
           } else {
@@ -75,7 +126,10 @@ export function AuthPage() {
             password,
             confirm_password: confirmPassword,
           });
-          if (res.success) {
+          if (res.success && res.email_verification_required) {
+            startVerification(res.email || email, 'student_registration');
+            setSuccessMsg('Registration successful! Enter the code we emailed to activate your account.');
+          } else if (res.success) {
             setSuccessMsg('Registration successful! Please sign in with your credentials.');
             setMode('login');
             setIdentifier(rollNumber || scholarNumber);
@@ -90,6 +144,8 @@ export function AuthPage() {
           const res = await loginProfessor(email, password);
           if (res.success) {
             navigate('/professor');
+          } else if (res.code === 'EMAIL_NOT_VERIFIED') {
+            startVerification(res.email || email, 'professor_registration');
           } else if (res.code === 'BROWSER_ALREADY_ACTIVE') {
             navigate('/browser-restricted', { state: { message: res.message } });
           } else {
@@ -105,7 +161,10 @@ export function AuthPage() {
             password,
             confirm_password: confirmPassword,
           });
-          if (res.success) {
+          if (res.success && res.email_verification_required) {
+            startVerification(res.email || email, 'professor_registration');
+            setSuccessMsg('Professor registration successful! Enter the code we emailed to activate your account.');
+          } else if (res.success) {
             setSuccessMsg('Professor registration successful! Please log in.');
             setMode('login');
             setPassword('');
@@ -359,6 +418,71 @@ export function AuthPage() {
           </div>
         </div>
       </section>
+
+      {/* Email OTP verification modal */}
+      {verifyPrompt && (
+        <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-overlay p-4">
+          <div className="my-auto w-full max-w-md rounded-3xl border border-line bg-surface p-6 shadow-preview sm:p-8">
+            <div className="grid size-12 place-items-center rounded-xl bg-brand-pale text-brand">
+              <Icon name="shield" />
+            </div>
+            <div className="mt-5 font-display text-xl font-bold text-ink">Verify your email</div>
+            <p className="mt-2 text-sm leading-6 text-muted">
+              We sent a 6-digit code to <strong className="text-ink">{verifyPrompt.email}</strong>.
+              Enter it below to activate your account.
+            </p>
+
+            {verifyMsg && (
+              <div
+                role="status"
+                className={`mt-4 rounded-xl border p-3 text-sm font-medium ${
+                  verifyMsg.type === 'success'
+                    ? 'border-success bg-success-soft text-success'
+                    : 'border-danger bg-danger-soft text-danger'
+                }`}
+              >
+                {verifyMsg.text}
+              </div>
+            )}
+
+            <form className="mt-5 space-y-4" onSubmit={handleVerifySubmit}>
+              <label className="block">
+                <span className="mb-2 block text-sm font-semibold text-ink">Verification Code</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="------"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                  className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.4em] text-ink outline-none transition placeholder:text-faint focus:border-brand-soft focus:ring-4 focus:ring-brand-pale"
+                />
+              </label>
+              <div className="flex gap-3">
+                <Button type="button" variant="secondary" onClick={handleResendOtp} className="flex-1">
+                  Resend code
+                </Button>
+                <Button type="submit" disabled={verifying || otpCode.length < 6} className="flex-1">
+                  {verifying ? 'Verifying…' : 'Verify'}
+                </Button>
+              </div>
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                setVerifyPrompt(null);
+                setOtpCode('');
+                setVerifyMsg(null);
+              }}
+              className="mt-5 w-full text-center text-sm font-medium text-muted hover:text-ink"
+            >
+              Back to sign in
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
