@@ -67,6 +67,19 @@ class Config:
     HEALTH_CHECK_TOKEN = os.environ.get("HEALTH_CHECK_TOKEN", "")
     ALLOW_LOCALHOST_WIFI = _env_bool("ALLOW_LOCALHOST_WIFI", not IS_PRODUCTION)
     PROFESSOR_REGISTRATION_CODE = os.environ.get("PROFESSOR_REGISTRATION_CODE", "")
+
+    # Email verification (OTP) via the Resend transactional email API.
+    # The API key is ALWAYS read from the environment — never hardcoded. When
+    # RESEND_API_KEY is empty, OTPs are logged to the server console instead of
+    # being emailed (dev fallback), so registration still works without email.
+    RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+    RESEND_FROM_EMAIL = os.environ.get(
+        "RESEND_FROM_EMAIL", "MANIT Attendance <onboarding@resend.dev>"
+    )
+    OTP_EXPIRY_MINUTES = max(2, int(os.environ.get("OTP_EXPIRY_MINUTES", "10")))
+    # Master switch: when false, registration skips OTP entirely (accounts are
+    # created verified). Useful if email is not yet configured.
+    ENABLE_EMAIL_VERIFICATION = _env_bool("ENABLE_EMAIL_VERIFICATION", True)
     CORS_ORIGINS = _env_list(
         "CORS_ORIGINS",
         "http://localhost:5173,http://localhost:5001,http://127.0.0.1:5001,"

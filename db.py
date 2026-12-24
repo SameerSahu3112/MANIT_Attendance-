@@ -286,8 +286,13 @@ def init_db():
             roll_number TEXT DEFAULT NULL,
             department TEXT DEFAULT 'Computer Science & Engineering',
             section TEXT DEFAULT 'A',
+            verified BOOLEAN NOT NULL DEFAULT TRUE,
             created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         )""",
+        # Add the verified column to databases created before email verification
+        # existed. DEFAULT TRUE keeps pre-existing accounts able to sign in; new
+        # registrations explicitly set verified = FALSE until OTP-confirmed.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT TRUE",
         """CREATE TABLE IF NOT EXISTS subjects (
             subject_id SERIAL PRIMARY KEY,
             subject_code TEXT NOT NULL,

@@ -23,6 +23,7 @@ from config import Config
 from db import get_connection, init_db, parse_datetime, utc_now, ping_db, _NullConnection
 from rate_limiter import create_limiter
 import logging_config
+import email_service
 import wifi_manager
 import cache
 import student_store
@@ -1549,6 +1550,90 @@ def api_auth_logout():
     return jsonify({"success": True, "message": "Logged out successfully"})
 
 
+_OTP_PURPOSES = ("student_registration", "professor_registration")
+
+
+@app.route("/api/auth/verify-otp", methods=["POST"])
+@limiter.limit("10/minute", key_func=get_login_rate_limit_key)
+def api_verify_otp():
+    """Verify an emailed OTP and activate (mark verified) the account."""
+    data = request.get_json() or {}
+    email = (data.get("email") or "").strip().lower()
+    code = (data.get("code") or "").strip()
+    purpose = (data.get("purpose") or "").strip()
+    if purpose not in _OTP_PURPOSES:
+        return jsonify({"success": False, "message": "Invalid verification purpose"}), 400
+    if not email or not code:
+        return jsonify({"success": False, "message": "Email and verification code are required"}), 400
+
+    if not email_service.verify_otp(email, purpose, code):
+        audit_log("otp_verification_failed", email=email, purpose=purpose, ip=get_real_client_ip())
+        return jsonify({"success": False, "message": "Invalid or expired code. Please check and try again."}), 400
+
+    role = "student" if purpose == "student_registration" else "professor"
+    db = get_connection()
+    if isinstance(db, _NullConnection):
+        return jsonify({"success": False, "message": "Database unavailable. Please try again."}), 503
+    try:
+        cursor = db.cursor()
+        cursor.execute(
+            "UPDATE users SET verified = TRUE WHERE LOWER(email) = %s AND role = %s",
+            (email, role),
+        )
+        db.commit()
+        updated = cursor.rowcount
+        cursor.close()
+        db.close()
+        if updated == 0:
+            return jsonify({"success": False, "message": "No account found for this email"}), 404
+        audit_log("email_verified", email=email, purpose=purpose)
+        return jsonify({"success": True, "message": "Email verified! You can now log in."})
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        current_app.logger.exception("OTP verification failed: %s", exc)
+        return jsonify({"success": False, "message": "Verification failed. Please try again."}), 500
+
+
+@app.route("/api/auth/resend-otp", methods=["POST"])
+@limiter.limit("3/hour", key_func=get_login_rate_limit_key)
+def api_resend_otp():
+    """Re-send an OTP to an unverified account's email."""
+    data = request.get_json() or {}
+    email = (data.get("email") or "").strip().lower()
+    purpose = (data.get("purpose") or "").strip()
+    if purpose not in _OTP_PURPOSES:
+        return jsonify({"success": False, "message": "Invalid verification purpose"}), 400
+    if not email:
+        return jsonify({"success": False, "message": "Email is required"}), 400
+
+    role = "student" if purpose == "student_registration" else "professor"
+    db = get_connection()
+    if isinstance(db, _NullConnection):
+        return jsonify({"success": False, "message": "Database unavailable"}), 503
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT verified FROM users WHERE LOWER(email) = %s AND role = %s",
+            (email, role),
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        db.close()
+        if not row:
+            return jsonify({"success": False, "message": "No pending account found for this email"}), 404
+        if row.get("verified", True):
+            return jsonify({"success": False, "message": "This account is already verified. Please log in."}), 400
+        email_service.issue_and_send_otp(email, purpose)
+        audit_log("otp_resent", email=email, purpose=purpose)
+        return jsonify({"success": True, "message": "A new verification code has been sent to your email."})
+    except Exception as exc:
+        current_app.logger.exception("OTP resend failed: %s", exc)
+        return jsonify({"success": False, "message": "Could not resend code. Please try again."}), 500
+
+
 @app.route("/api/auth/browser-heartbeat", methods=["POST"])
 def api_browser_heartbeat():
     """Keep the browser lock alive while its authenticated app is open."""
@@ -1604,6 +1689,19 @@ def api_professor_login():
         db.close()
         audit_log("professor_login_failure", email=email, ip=get_real_client_ip())
         return jsonify({"success": False, "message": "Invalid faculty email or password"}), 401
+
+    # Email-verification gate: accounts created via registration must confirm
+    # their email with an OTP before signing in. Pre-existing accounts default
+    # to verified and are unaffected.
+    if not user.get("verified", True):
+        db.close()
+        audit_log("professor_login_unverified", email=email, ip=get_real_client_ip())
+        return jsonify({
+            "success": False,
+            "code": "EMAIL_NOT_VERIFIED",
+            "message": "Please verify your email with the code we sent to activate your account.",
+            "email": user.get("email") or email,
+        }), 403
 
     if use_db and current_app.config["ALLOW_JSON_FALLBACK"]:
         try:
@@ -1710,13 +1808,37 @@ def api_professor_register():
                 return jsonify({"success": False, "message": "A faculty member with this email is already registered"}), 409
             import uuid
             prof_code = f"PROF-MANIT-{uuid.uuid4().hex[:6].upper()}"
+            # Require verification only when email can actually be sent; if the
+            # Resend key is missing or delivery fails, activate the account
+            # instead of locking the faculty member out.
+            email_verification = bool(current_app.config.get("ENABLE_EMAIL_VERIFICATION", True)) and email_service.email_configured()
+            verified = not email_verification
             cursor.execute("""
-                INSERT INTO users (name, email, password, role, department, section, professor_id_code)
-                VALUES (%s, %s, %s, 'professor', %s, 'A', %s)
-            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), department, prof_code))
+                INSERT INTO users (name, email, password, role, department, section, professor_id_code, verified)
+                VALUES (%s, %s, %s, 'professor', %s, 'A', %s, %s)
+            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), department, prof_code, verified))
             db.commit()
+
+            otp_sent = False
+            if email_verification:
+                otp_sent = email_service.issue_and_send_otp(email, "professor_registration")
+                if not otp_sent:
+                    current_app.logger.warning("OTP email failed for %s; activating faculty account without verification.", email)
+                    cursor.execute("UPDATE users SET verified = TRUE WHERE email = %s AND role = 'professor'", (email,))
+                    db.commit()
+                    email_verification = False
+
             cursor.close()
             db.close()
+            audit_log("professor_registered", email=email, professor_id_code=prof_code, verified=verified, otp_sent=otp_sent)
+            if email_verification and otp_sent:
+                return jsonify({
+                    "success": True,
+                    "message": f"Professor registration successful! Assigned Professor ID: {prof_code}. We've emailed you a verification code — enter it to activate your account.",
+                    "professor_id_code": prof_code,
+                    "email_verification_required": True,
+                    "email": email,
+                })
             return jsonify({
                 "success": True,
                 "message": f"Professor registration successful! Assigned Professor ID: {prof_code}. Please log in.",
@@ -1783,6 +1905,18 @@ def api_student_login():
         db.close()
         audit_log("student_login_failure", identifier=identifier, ip=get_real_client_ip())
         return jsonify({"success": False, "message": "Invalid scholar number or password"}), 401
+
+    # Email-verification gate: registered accounts must confirm their email with
+    # an OTP before signing in. Pre-existing accounts default to verified.
+    if not user.get("verified", True):
+        db.close()
+        audit_log("student_login_unverified", identifier=identifier, ip=get_real_client_ip())
+        return jsonify({
+            "success": False,
+            "code": "EMAIL_NOT_VERIFIED",
+            "message": "Please verify your email with the code we sent to activate your account.",
+            "email": user.get("email") or "",
+        }), 403
 
     if use_db and current_app.config["ALLOW_JSON_FALLBACK"] and not from_database:
         user = create_database_student_from_json(db, user) or user
@@ -1869,14 +2003,37 @@ def api_student_register():
                 cursor.close()
                 db.close()
                 return jsonify({"success": False, "message": "Email or scholar number is already registered"}), 409
+            # Require verification only when email can actually be sent; if the
+            # Resend key is missing or delivery fails, activate the account
+            # instead of locking the student out.
+            email_verification = bool(current_app.config.get("ENABLE_EMAIL_VERIFICATION", True)) and email_service.email_configured()
+            verified = not email_verification
             cursor.execute("""
-                INSERT INTO users (name, email, password, role, roll_number, scholar_number, department, section)
-                VALUES (%s, %s, %s, 'student', %s, %s, %s, %s)
-            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), roll_number, scholar_number, department, section))
+                INSERT INTO users (name, email, password, role, roll_number, scholar_number, department, section, verified)
+                VALUES (%s, %s, %s, 'student', %s, %s, %s, %s, %s)
+            """, (name, email, generate_password_hash(password, method="pbkdf2:sha256"), roll_number, scholar_number, department, section, verified))
             db.commit()
             invalidate_students_cache()
+
+            otp_sent = False
+            if email_verification:
+                otp_sent = email_service.issue_and_send_otp(email, "student_registration")
+                if not otp_sent:
+                    current_app.logger.warning("OTP email failed for %s; activating account without verification.", email)
+                    cursor.execute("UPDATE users SET verified = TRUE WHERE email = %s AND role = 'student'", (email,))
+                    db.commit()
+                    email_verification = False
+
             cursor.close()
             db.close()
+            audit_log("student_registered", email=email, section=section, verified=verified, otp_sent=otp_sent)
+            if email_verification and otp_sent:
+                return jsonify({
+                    "success": True,
+                    "message": "Registration successful! We've sent a verification code to your email — enter it to activate your account.",
+                    "email_verification_required": True,
+                    "email": email,
+                })
             return jsonify({"success": True, "message": "Registration successful! You can now log in."})
         except Exception as e:
             try:

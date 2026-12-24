@@ -67,7 +67,8 @@ class SQLiteConnection:
                 role TEXT NOT NULL,
                 roll_number TEXT,
                 department TEXT,
-                section TEXT DEFAULT 'A'
+                section TEXT DEFAULT 'A',
+                verified BOOLEAN NOT NULL DEFAULT 1
             );
             CREATE TABLE subjects (
                 subject_id INTEGER PRIMARY KEY AUTOINCREMENT,
