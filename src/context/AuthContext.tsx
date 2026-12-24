@@ -32,6 +32,7 @@ interface AuthContextType {
     name: string;
     email: string;
     department: string;
+    registration_code?: string;
     password: string;
     confirm_password?: string;
   }) => Promise<{ success: boolean; message?: string }>;

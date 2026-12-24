@@ -33,6 +33,7 @@ export function AuthPage() {
   const [section, setSection] = useState('A');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [registrationCode, setRegistrationCode] = useState('');
 
   const departments = [
     'Computer Science & Engineering',
@@ -100,6 +101,7 @@ export function AuthPage() {
             name,
             email,
             department,
+            registration_code: registrationCode,
             password,
             confirm_password: confirmPassword,
           });
@@ -276,6 +278,18 @@ export function AuthPage() {
                 options={departments}
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
+              />
+            )}
+
+            {mode === 'register' && role === 'faculty' && (
+              <Field
+                label="Faculty Invitation Code"
+                placeholder="Code from your administrator"
+                type="password"
+                value={registrationCode}
+                onChange={(e) => setRegistrationCode(e.target.value)}
+                helper="Required — only authorized faculty can create a professor account."
+                required
               />
             )}
 

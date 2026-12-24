@@ -916,8 +916,12 @@ def professor_login():
 @limiter.limit("5/hour", key_func=get_login_rate_limit_key)
 def professor_register():
     """Register a new professor account."""
-    if request.method == "POST" and current_app.config["IS_PRODUCTION"]:
-        return jsonify({"success": False, "message": "Use the React API registration endpoint"}), 404
+    if request.method == "POST":
+        # Legacy form registration is disabled in EVERY mode. The only path to
+        # create a professor is the code-protected React API endpoint
+        # (/api/auth/professor/register), so this route can never be used to
+        # bypass the faculty invitation code.
+        return jsonify({"success": False, "message": "Use the React app to register"}), 404
     if request.method == "GET" and should_serve_react():
         return send_from_directory(DIST_DIR, "index.html")
 
@@ -1667,12 +1671,22 @@ def api_professor_register():
     confirm_password = data.get("confirm_password") or ""
     registration_code = data.get("registration_code") or ""
 
-    if current_app.config["IS_PRODUCTION"]:
-        expected_code = current_app.config["PROFESSOR_REGISTRATION_CODE"]
-        if not expected_code:
-            return jsonify({"success": False, "message": "Professor registration is not configured"}), 503
-        if not registration_code or not secrets.compare_digest(str(registration_code), expected_code):
-            return jsonify({"success": False, "message": "A valid professor invitation code is required"}), 403
+    # Professor accounts are privileged, so self-registration is ALWAYS gated by
+    # the invitation code — regardless of environment. If no code is configured,
+    # self-registration is disabled entirely and the admin creates faculty
+    # accounts out-of-band. This stops students from creating professor IDs even
+    # if a deployment is not running in production mode.
+    expected_code = current_app.config.get("PROFESSOR_REGISTRATION_CODE", "")
+    if not expected_code:
+        return jsonify({
+            "success": False,
+            "message": "Professor registration is currently disabled. Please contact your administrator.",
+        }), 503
+    if not registration_code or not secrets.compare_digest(str(registration_code), str(expected_code)):
+        return jsonify({
+            "success": False,
+            "message": "A valid faculty invitation code is required to register as a professor.",
+        }), 403
 
     if not name or not email or not password:
         return jsonify({"success": False, "message": "All fields are required"}), 400
