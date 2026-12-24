@@ -58,6 +58,9 @@ export function FacultyPage() {
   const [manualFeedback, setManualFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const refreshRosterRef = useRef<(() => void) | null>(null);
 
+  // Fullscreen QR projection (for students at the back of the class)
+  const [qrFullscreen, setQrFullscreen] = useState(false);
+
   // Wi-Fi Modal State
   const [wifiModalOpen, setWifiModalOpen] = useState(false);
   const [wifiInfo, setWifiInfo] = useState({
@@ -320,6 +323,37 @@ export function FacultyPage() {
     e.preventDefault();
     markAttendanceManually(manualRollNumber);
   };
+
+  // Fullscreen QR projection. The fixed overlay covers the viewport in every
+  // context; the Fullscreen API is a best-effort bonus for true monitor-wide
+  // projection (it is silently ignored where blocked, e.g. inside an iframe).
+  const enterQrFullscreen = () => {
+    setQrFullscreen(true);
+    try {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } catch {
+      /* Fullscreen API unavailable — the overlay still works. */
+    }
+  };
+
+  const exitQrFullscreen = () => {
+    setQrFullscreen(false);
+    try {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Allow Escape to leave the projection.
+  useEffect(() => {
+    if (!qrFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitQrFullscreen();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [qrFullscreen]);
 
   // Subject CRUD
   const handleAddSubject = async (e: React.FormEvent) => {
@@ -607,17 +641,29 @@ export function FacultyPage() {
                   )}
                 </div>
               </div>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  activeSession
-                    ? isExpired
-                      ? 'bg-danger text-white'
-                      : 'bg-success text-white'
-                    : 'bg-soft text-muted'
-                }`}
-              >
-                {activeSession ? (isExpired ? 'Expired' : 'Active (1m)') : 'Standby'}
-              </span>
+              <div className="flex items-center gap-2">
+                {activeSession && (
+                  <button
+                    type="button"
+                    onClick={enterQrFullscreen}
+                    title="Project the QR & session code fullscreen for students at the back"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25"
+                  >
+                    <Icon name="expand" className="size-4" /> Fullscreen
+                  </button>
+                )}
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${
+                    activeSession
+                      ? isExpired
+                        ? 'bg-danger text-white'
+                        : 'bg-success text-white'
+                      : 'bg-soft text-muted'
+                  }`}
+                >
+                  {activeSession ? (isExpired ? 'Expired' : 'Active (1m)') : 'Standby'}
+                </span>
+              </div>
             </div>
 
             {activeSession ? (
@@ -1085,6 +1131,90 @@ export function FacultyPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Fullscreen QR & Session Code Projection */}
+      {qrFullscreen && activeSession && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen attendance QR projection"
+          className="fixed inset-0 z-[100] flex flex-col bg-brand-deep text-white"
+        >
+          {/* Top bar: subject, countdown, exit */}
+          <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4 md:px-8">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold md:text-lg">
+                {activeSession.subject_code} · {activeSession.subject_name}
+              </div>
+              {activeSession.section && (
+                <div className="mt-0.5 text-xs text-white-muted md:text-sm">Section {activeSession.section}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-4 md:gap-6">
+              <div className="text-right">
+                <div className="text-[10px] uppercase tracking-wider text-white-muted">Expires in</div>
+                <div
+                  className={`font-mono text-2xl font-bold md:text-3xl ${
+                    remainingSeconds <= 15 ? 'animate-pulse text-red-400' : 'text-gold'
+                  }`}
+                >
+                  {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:
+                  {String(remainingSeconds % 60).padStart(2, '0')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={exitQrFullscreen}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
+              >
+                <Icon name="x" className="size-4" /> Exit
+              </button>
+            </div>
+          </div>
+
+          {/* Center: large QR + oversized session code */}
+          <div className="flex flex-1 flex-col items-center justify-center gap-8 overflow-hidden px-6 pb-10 lg:flex-row lg:gap-16">
+            <div className="relative aspect-square w-[min(72vmin,60vh)] shrink-0 overflow-hidden rounded-3xl bg-white p-4 shadow-2xl md:p-6">
+              {activeSession.qr_image ? (
+                <img
+                  src={activeSession.qr_image}
+                  alt="Attendance QR code (fullscreen)"
+                  className={`size-full object-contain ${isExpired ? 'opacity-20 blur-xs' : ''}`}
+                />
+              ) : (
+                <div className="qr-pattern size-full rounded-lg" />
+              )}
+              {isExpired && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 p-6 text-center">
+                  <span className="text-5xl">⏱️</span>
+                  <div className="mt-3 font-display text-2xl font-bold text-red-400 md:text-3xl">EXPIRED</div>
+                  <div className="mt-1 text-sm text-white-muted">Generate a new session to resume scanning.</div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col items-center gap-4 text-center lg:items-start lg:text-left">
+              <div>
+                <div className="text-sm uppercase tracking-wider text-white-muted">Session Code</div>
+                <div className="mt-2 font-mono text-5xl font-bold tracking-widest text-gold md:text-7xl xl:text-8xl">
+                  {activeSession.session_code}
+                </div>
+              </div>
+              <div className="max-w-md text-sm leading-6 text-white-muted md:text-base">
+                Students at the back can <strong className="text-white">scan the QR code</strong> or{' '}
+                <strong className="text-white">type this code</strong> in the student portal to mark attendance.
+              </div>
+              {!isExpired && (
+                <div className="mt-1 h-2 w-56 overflow-hidden rounded-full bg-white/15 md:w-72">
+                  <div
+                    className="h-full rounded-full bg-gold transition-all duration-1000 ease-linear"
+                    style={{ width: `${Math.max(0, (remainingSeconds / 60) * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

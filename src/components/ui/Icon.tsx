@@ -28,6 +28,7 @@ export type IconName =
   | 'trash'
   | 'plus'
   | 'alert'
+  | 'expand'
   | 'x';
 
 const paths: Record<IconName, ReactNode> = {
@@ -112,6 +113,7 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  expand: <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />,
   x: <path d="m6 6 12 12M18 6 6 18" />,
 };
 
