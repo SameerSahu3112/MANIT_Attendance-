@@ -26,8 +26,6 @@ export function Header({ dark, setDark }: HeaderProps) {
 
   const allLinks: { label: string; path: string; icon: IconName }[] = [
     { label: 'Home', path: '/', icon: 'home' },
-    { label: 'Professor', path: user?.role === 'professor' ? '/professor' : '/professor/login', icon: 'book' },
-    { label: 'Student', path: user?.role === 'student' ? '/student' : '/student/login', icon: 'user' },
     { label: 'History & reports', path: '/history', icon: 'history' },
   ];
   if (user?.role === 'professor') {
@@ -118,7 +116,7 @@ export function Header({ dark, setDark }: HeaderProps) {
               </Link>
               <Link to="/professor/login">
                 <Button variant="ghost" className="text-white hover:bg-white-faint">
-                  <Icon name="book" className="size-4" /> Faculty
+                  <Icon name="book" className="size-4" /> Professor
                 </Button>
               </Link>
             </div>
@@ -194,7 +192,7 @@ export function Header({ dark, setDark }: HeaderProps) {
                 </Link>
                 <Link to="/professor/login" onClick={() => setOpen(false)}>
                   <Button variant="secondary" className="w-full text-white border-white-faint">
-                    <Icon name="book" /> Faculty Sign in
+                    <Icon name="book" /> Professor Sign in
                   </Button>
                 </Link>
               </div>

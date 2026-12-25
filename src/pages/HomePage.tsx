@@ -49,7 +49,7 @@ export function HomePage() {
                 </Button>
               </Link>
               <Link to="/professor/login">
-                <Button variant="secondary" className="w-full px-6 py-3 sm:w-auto">
+                <Button variant="outline" className="w-full px-6 py-3 sm:w-auto">
                   Professor Access
                 </Button>
               </Link>
@@ -121,6 +121,11 @@ export function HomePage() {
           <div className="mt-4 leading-7 text-muted">
             Everything faculty and students need to manage attendance with zero friction, anti-proxy verification, and automated connected-time tracking.
           </div>
+          <Link to="/login" className="mt-6 inline-block">
+            <Button className="px-6 py-3">
+              Get started <Icon name="arrow" className="size-4" />
+            </Button>
+          </Link>
         </div>
         <div className="grid gap-5 md:grid-cols-3">
           <FeatureCard icon="qr" title="Dynamic QR sessions" accent="bg-brand-pale text-brand">

@@ -2,7 +2,7 @@ import React, { ReactNode } from 'react';
 
 interface ButtonProps {
   children: ReactNode;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'icon' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'icon' | 'danger' | 'outline';
   className?: string;
   type?: 'button' | 'submit' | 'reset';
   onClick?: (e?: any) => void;
@@ -25,6 +25,7 @@ export function Button({
     ghost: 'text-muted hover:bg-soft hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed',
     icon: 'text-muted hover:bg-soft hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed',
     danger: 'bg-danger text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed',
+    outline: 'border-[1.5px] border-brand bg-surface text-brand hover:bg-brand-pale disabled:opacity-50 disabled:cursor-not-allowed',
   };
 
   return (
