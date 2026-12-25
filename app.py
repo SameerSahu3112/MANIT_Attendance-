@@ -2147,17 +2147,24 @@ def api_student_dashboard():
         return jsonify({"success": True, "subjects": [], "message": "Database not configured."}), 200
     cursor = db.cursor(dictionary=True)
 
+    # Load the student first so session stats can be scoped to their section —
+    # a Section J class must never appear in a Section D student's dashboard.
+    cursor.execute("SELECT user_id, name, email, roll_number, scholar_number, department, section FROM users WHERE user_id = %s", (student_id,))
+    student_row = cursor.fetchone() or {}
+    student_section = (student_row.get("section") or "A").strip().upper()
+
     query = """
     SELECT s.subject_id, s.subject_code, s.subject_name,
            COUNT(DISTINCT sess.session_id) as total_sessions,
            COUNT(DISTINCT a.log_id) as attended_sessions
     FROM subjects s
     LEFT JOIN sessions sess ON s.subject_id = sess.subject_id
+         AND UPPER(TRIM(sess.section)) = %s
     LEFT JOIN attendance_logs a ON sess.session_id = a.session_id AND a.student_id = %s AND a.status = 'Present'
     GROUP BY s.subject_id, s.subject_code, s.subject_name
     ORDER BY s.subject_code ASC
     """
-    cursor.execute(query, (student_id,))
+    cursor.execute(query, (student_section, student_id))
     stats = cursor.fetchall()
 
     total_all_sessions = 0
@@ -2195,9 +2202,6 @@ def api_student_dashboard():
     for log in recent_logs:
         if log.get("scanned_at"):
             log["scanned_at_formatted"] = str(log["scanned_at"])
-
-    cursor.execute("SELECT user_id, name, email, roll_number, scholar_number, department, section FROM users WHERE user_id = %s", (student_id,))
-    student_row = cursor.fetchone() or {}
 
     cursor.close()
     db.close()
