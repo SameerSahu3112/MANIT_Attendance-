@@ -95,10 +95,30 @@ export function AuthPage() {
     );
   };
 
+  // Only official MANIT email domains may register (mirrors the server check).
+  const REQUIRED_REG_DOMAIN: Record<string, string> = {
+    student: 'stu.manit.ac.in',
+    faculty: 'manit.ac.in',
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (mode === 'register') {
+      const domain = REQUIRED_REG_DOMAIN[role] || '';
+      const normalizedEmail = email.trim().toLowerCase();
+      if (domain && !normalizedEmail.endsWith(`@${domain}`)) {
+        setError(
+          role === 'student'
+            ? `Only MANIT student emails (@${domain}) are allowed. Enter your @${domain} address.`
+            : `Only official faculty emails (@${domain}) are allowed. Enter your @${domain} address.`
+        );
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
@@ -313,20 +333,22 @@ export function AuthPage() {
               ) : (
                 <Field
                   label="Student Email"
-                  placeholder="Student email"
+                  placeholder="you@stu.manit.ac.in"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  helper="Only MANIT student emails (@stu.manit.ac.in) are allowed."
                   required
                 />
               )
             ) : (
               <Field
                 label="Faculty Email"
-                placeholder="Faculty email"
+                placeholder="you@manit.ac.in"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                helper="Only official MANIT faculty emails (@manit.ac.in) are allowed."
                 required
               />
             )}

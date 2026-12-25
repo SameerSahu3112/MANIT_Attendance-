@@ -68,6 +68,12 @@ class Config:
     ALLOW_LOCALHOST_WIFI = _env_bool("ALLOW_LOCALHOST_WIFI", not IS_PRODUCTION)
     PROFESSOR_REGISTRATION_CODE = os.environ.get("PROFESSOR_REGISTRATION_CODE", "")
 
+    # Only official MANIT email domains may register. Students must use their
+    # @stu.manit.ac.in address; professors must use @manit.ac.in. Anything else
+    # is rejected at registration, so the site is effectively MANIT-only.
+    STUDENT_EMAIL_DOMAIN = os.environ.get("STUDENT_EMAIL_DOMAIN", "stu.manit.ac.in").strip().lower()
+    PROFESSOR_EMAIL_DOMAIN = os.environ.get("PROFESSOR_EMAIL_DOMAIN", "manit.ac.in").strip().lower()
+
     # Email verification (OTP) via the Brevo (Sendinblue) transactional email API.
     # The API key and sender address are ALWAYS read from the environment — never
     # hardcoded. When BREVO_API_KEY (or SENDER_MAIL) is empty, OTPs are logged to

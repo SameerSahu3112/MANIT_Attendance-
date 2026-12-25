@@ -127,6 +127,87 @@ class RegisterEndpointTests(unittest.TestCase):
         self.assertEqual(cur.fetchone()[0], 1)
 
 
+class EmailDomainRestrictionTests(unittest.TestCase):
+    """Only official MANIT email domains may register (@stu.manit.ac.in students,
+    @manit.ac.in professors)."""
+
+    def setUp(self):
+        self.db = SQLiteConnection()
+        self._start(mock.patch.object(app_module, "get_connection", return_value=self.db))
+        self._start(mock.patch.object(app_module.wifi_manager, "is_client_allowed", return_value=(True, "test")))
+        self._start(mock.patch.object(
+            app_module, "load_authorized_roster",
+            return_value={"2611A0001": {"roll_number": "26A001", "section": "A"}},
+        ))
+        self._saved = dict(app_module.app.config)
+        app_module.app.config.update(
+            TESTING=True,
+            ALLOW_JSON_FALLBACK=False,
+            ENABLE_DEBUG_ENDPOINTS=False,
+            PROFESSOR_REGISTRATION_CODE="FAC-INVITE-TEST",
+        )
+        self.client = app_module.app.test_client()
+        # validate_email_domain reads current_app.config, so unit-level calls
+        # need an application context.
+        ctx = app_module.app.app_context()
+        ctx.push()
+        self.addCleanup(ctx.pop)
+
+    def _start(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        app_module.app.config.clear()
+        app_module.app.config.update(self._saved)
+        self.db.raw.close()
+
+    # --- unit level ---
+
+    def test_student_domain_accepted(self):
+        ok, _ = app_module.validate_email_domain("someone@stu.manit.ac.in", "student")
+        self.assertTrue(ok)
+
+    def test_student_gmail_rejected(self):
+        ok, msg = app_module.validate_email_domain("someone@gmail.com", "student")
+        self.assertFalse(ok)
+        self.assertIn("stu.manit.ac.in", msg)
+
+    def test_professor_domain_accepted(self):
+        ok, _ = app_module.validate_email_domain("prof@manit.ac.in", "professor")
+        self.assertTrue(ok)
+
+    def test_professor_gmail_rejected(self):
+        ok, msg = app_module.validate_email_domain("prof@gmail.com", "professor")
+        self.assertFalse(ok)
+        self.assertIn("manit.ac.in", msg)
+
+    def test_lookalike_domain_rejected(self):
+        # Substring tricks must not sneak past the check.
+        ok, _ = app_module.validate_email_domain("x@evil-stu.manit.ac.in", "student")
+        self.assertFalse(ok)
+        ok, _ = app_module.validate_email_domain("x@stu.manit.ac.in.evil.com", "student")
+        self.assertFalse(ok)
+
+    # --- endpoint level ---
+
+    def test_student_register_gmail_rejected_400(self):
+        res = self.client.post("/api/auth/student/register", json={
+            "name": "Fake", "roll_number": "26A001", "scholar_number": "2611A0001",
+            "email": "fake@gmail.com", "section": "A", "password": "secret123",
+        })
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("stu.manit.ac.in", res.get_json()["message"])
+
+    def test_professor_register_gmail_rejected_400(self):
+        res = self.client.post("/api/auth/professor/register", json={
+            "name": "Fake Prof", "email": "fake@gmail.com",
+            "password": "secret123", "registration_code": "FAC-INVITE-TEST",
+        })
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("manit.ac.in", res.get_json()["message"])
+
+
 class LogoutLockTests(unittest.TestCase):
     """Professors cannot log out while a class QR session timer is running."""
 

@@ -270,6 +270,32 @@ def validate_student_registration(roll_number, scholar_number, section):
     return True, ""
 
 
+def validate_email_domain(email, role):
+    """Restrict registration to official MANIT email domains.
+
+    Students must register with an ``@stu.manit.ac.in`` address and professors
+    with an ``@manit.ac.in`` address. Returns ``(ok: bool, message: str)``.
+    """
+    email = (email or "").strip().lower()
+    domain = current_app.config.get(
+        "STUDENT_EMAIL_DOMAIN" if role == "student" else "PROFESSOR_EMAIL_DOMAIN", ""
+    )
+    if not domain:
+        # Domain enforcement disabled via config — allow any well-formed email.
+        return True, ""
+    if not re.fullmatch(r"[^@\s]+@" + re.escape(domain), email):
+        if role == "student":
+            return False, (
+                f"Only MANIT student emails (@{domain}) are allowed to register. "
+                "Use the email address issued to you by the college."
+            )
+        return False, (
+            f"Only official faculty emails (@{domain}) are allowed to register. "
+            "Use your MANIT email address."
+        )
+    return True, ""
+
+
 # -------------------------------------------------------------
 # Wi-Fi Gatekeeper Middleware
 # -------------------------------------------------------------
@@ -1795,6 +1821,11 @@ def api_professor_register():
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 
+    # Only official MANIT faculty emails may create a professor account.
+    domain_ok, domain_msg = validate_email_domain(email, "professor")
+    if not domain_ok:
+        return jsonify({"success": False, "message": domain_msg}), 400
+
     # Try database first (if available), else fall back to JSON store
     db = get_connection()
     if not isinstance(db, _NullConnection):
@@ -1986,6 +2017,11 @@ def api_student_register():
 
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
+
+    # Only official MANIT student emails may create a student account.
+    domain_ok, domain_msg = validate_email_domain(email, "student")
+    if not domain_ok:
+        return jsonify({"success": False, "message": domain_msg}), 400
 
     # Reject malformed roll numbers and anyone not in the official seed records.
     valid, message = validate_student_registration(roll_number, scholar_number, section)
