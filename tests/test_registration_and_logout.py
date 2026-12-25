@@ -126,6 +126,21 @@ class RegisterEndpointTests(unittest.TestCase):
         )
         self.assertEqual(cur.fetchone()[0], 1)
 
+    def test_student_registration_skips_email_verification(self):
+        # Students register without OTP: the account is active immediately.
+        res = self._register({
+            "name": "No OTP", "roll_number": "26A001", "scholar_number": "2611A0001",
+            "email": "nootp@stu.manit.ac.in", "section": "A", "password": "secret123",
+        })
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        body = res.get_json()
+        self.assertTrue(body["success"])
+        self.assertNotIn("email_verification_required", body)
+        cur = self.db.raw.execute(
+            "SELECT verified FROM users WHERE scholar_number='2611A0001'"
+        )
+        self.assertEqual(cur.fetchone()[0], 1)
+
 
 class EmailDomainRestrictionTests(unittest.TestCase):
     """Only official MANIT email domains may register (@stu.manit.ac.in students,

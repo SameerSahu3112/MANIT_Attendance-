@@ -1937,17 +1937,21 @@ def api_student_login():
         audit_log("student_login_failure", identifier=identifier, ip=get_real_client_ip())
         return jsonify({"success": False, "message": "Invalid scholar number or password"}), 401
 
-    # Email-verification gate: registered accounts must confirm their email with
-    # an OTP before signing in. Pre-existing accounts default to verified.
+    # Student accounts no longer use email verification. Any legacy account
+    # registered before this change is auto-activated on first login instead
+    # of being blocked by an OTP gate.
     if not user.get("verified", True):
-        db.close()
-        audit_log("student_login_unverified", identifier=identifier, ip=get_real_client_ip())
-        return jsonify({
-            "success": False,
-            "code": "EMAIL_NOT_VERIFIED",
-            "message": "Please verify your email with the code we sent to activate your account.",
-            "email": user.get("email") or "",
-        }), 403
+        if use_db and user.get("user_id") is not None:
+            try:
+                cursor = db.cursor()
+                cursor.execute("UPDATE users SET verified = TRUE WHERE user_id = %s AND role = 'student'", (user["user_id"],))
+                db.commit()
+                cursor.close()
+            except Exception as exc:
+                db.rollback()
+                current_app.logger.warning("Could not auto-activate legacy student account: %s", exc)
+        user["verified"] = True
+        audit_log("student_login_auto_activated", identifier=identifier, ip=get_real_client_ip())
 
     if use_db and current_app.config["ALLOW_JSON_FALLBACK"] and not from_database:
         user = create_database_student_from_json(db, user) or user
@@ -2039,11 +2043,9 @@ def api_student_register():
                 cursor.close()
                 db.close()
                 return jsonify({"success": False, "message": "Email or scholar number is already registered"}), 409
-            # Require verification only when email can actually be sent; if the
-            # Brevo key/sender is missing or delivery fails, activate the account
-            # instead of locking the student out.
-            email_verification = bool(current_app.config.get("ENABLE_EMAIL_VERIFICATION", True)) and email_service.email_configured()
-            verified = not email_verification
+            # Students skip email verification entirely: accounts are created
+            # active and can log in immediately (OTP is professor-only now).
+            verified = True
             cursor.execute("""
                 INSERT INTO users (name, email, password, role, roll_number, scholar_number, department, section, verified)
                 VALUES (%s, %s, %s, 'student', %s, %s, %s, %s, %s)
@@ -2051,25 +2053,9 @@ def api_student_register():
             db.commit()
             invalidate_students_cache()
 
-            otp_sent = False
-            if email_verification:
-                otp_sent = email_service.issue_and_send_otp(email, "student_registration")
-                if not otp_sent:
-                    current_app.logger.warning("OTP email failed for %s; activating account without verification.", email)
-                    cursor.execute("UPDATE users SET verified = TRUE WHERE email = %s AND role = 'student'", (email,))
-                    db.commit()
-                    email_verification = False
-
             cursor.close()
             db.close()
-            audit_log("student_registered", email=email, section=section, verified=verified, otp_sent=otp_sent)
-            if email_verification and otp_sent:
-                return jsonify({
-                    "success": True,
-                    "message": "Registration successful! We've sent a verification code to your email — enter it to activate your account.",
-                    "email_verification_required": True,
-                    "email": email,
-                })
+            audit_log("student_registered", email=email, section=section, verified=verified)
             return jsonify({"success": True, "message": "Registration successful! You can now log in."})
         except Exception as e:
             try:

@@ -65,10 +65,12 @@ class EmailVerificationTests(unittest.TestCase):
 
     # ---- login gating ----
 
-    def test_unverified_student_cannot_log_in(self):
+    def test_unverified_student_is_auto_activated_on_login(self):
+        # Student email verification was removed: a legacy unverified account
+        # is activated on first login instead of being blocked by an OTP gate.
         res = self._login()
-        self.assertEqual(res.status_code, 403)
-        self.assertEqual(res.get_json().get("code"), "EMAIL_NOT_VERIFIED")
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        self.assertTrue(self._verified())
 
     def test_verified_student_can_log_in(self):
         self.db.raw.execute("UPDATE users SET verified=1 WHERE email=?", (STU_EMAIL,))
