@@ -1809,7 +1809,7 @@ def api_professor_register():
             import uuid
             prof_code = f"PROF-MANIT-{uuid.uuid4().hex[:6].upper()}"
             # Require verification only when email can actually be sent; if the
-            # Resend key is missing or delivery fails, activate the account
+            # Brevo key/sender is missing or delivery fails, activate the account
             # instead of locking the faculty member out.
             email_verification = bool(current_app.config.get("ENABLE_EMAIL_VERIFICATION", True)) and email_service.email_configured()
             verified = not email_verification
@@ -2004,7 +2004,7 @@ def api_student_register():
                 db.close()
                 return jsonify({"success": False, "message": "Email or scholar number is already registered"}), 409
             # Require verification only when email can actually be sent; if the
-            # Resend key is missing or delivery fails, activate the account
+            # Brevo key/sender is missing or delivery fails, activate the account
             # instead of locking the student out.
             email_verification = bool(current_app.config.get("ENABLE_EMAIL_VERIFICATION", True)) and email_service.email_configured()
             verified = not email_verification

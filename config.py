@@ -68,14 +68,14 @@ class Config:
     ALLOW_LOCALHOST_WIFI = _env_bool("ALLOW_LOCALHOST_WIFI", not IS_PRODUCTION)
     PROFESSOR_REGISTRATION_CODE = os.environ.get("PROFESSOR_REGISTRATION_CODE", "")
 
-    # Email verification (OTP) via the Resend transactional email API.
-    # The API key is ALWAYS read from the environment — never hardcoded. When
-    # RESEND_API_KEY is empty, OTPs are logged to the server console instead of
-    # being emailed (dev fallback), so registration still works without email.
-    RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
-    RESEND_FROM_EMAIL = os.environ.get(
-        "RESEND_FROM_EMAIL", "MANIT Attendance <onboarding@resend.dev>"
-    )
+    # Email verification (OTP) via the Brevo (Sendinblue) transactional email API.
+    # The API key and sender address are ALWAYS read from the environment — never
+    # hardcoded. When BREVO_API_KEY (or SENDER_MAIL) is empty, OTPs are logged to
+    # the server console instead of being emailed (dev fallback), so registration
+    # still works without email.
+    BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+    SENDER_MAIL = os.environ.get("SENDER_MAIL", "")
+    SENDER_NAME = os.environ.get("SENDER_NAME", "MANIT Attendance")
     OTP_EXPIRY_MINUTES = max(2, int(os.environ.get("OTP_EXPIRY_MINUTES", "10")))
     # Master switch: when false, registration skips OTP entirely (accounts are
     # created verified). Useful if email is not yet configured.

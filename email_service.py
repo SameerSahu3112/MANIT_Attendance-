@@ -1,11 +1,12 @@
-"""Email + OTP helpers backed by the Resend transactional email API.
+"""Email + OTP helpers backed by the Brevo (Sendinblue) transactional email API.
 
-The Resend API key is read from the environment (RESEND_API_KEY) and is never
-hardcoded. OTPs are 6-digit codes stored (hashed) in the cache layer with a
-short TTL and a bounded number of verification attempts.
+The Brevo API key (BREVO_API_KEY) and sender address (SENDER_MAIL) are read from
+the environment and are never hardcoded. OTPs are 6-digit codes stored (hashed)
+in the cache layer with a short TTL and a bounded number of verification attempts.
 
-When no API key is configured, OTPs are logged to the server console instead of
-being emailed, so development and testing can proceed without sending real mail.
+When no API key/sender is configured, OTPs are logged to the server console
+instead of being emailed, so development and testing can proceed without sending
+real mail.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from config import Config
 
 logger = logging.getLogger(__name__)
 
-RESEND_API_URL = "https://api.resend.com/emails"
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 OTP_LENGTH = 6
 OTP_MAX_ATTEMPTS = 5
 # Cache TTL outlives the OTP itself by a small buffer so expiry is enforced by
@@ -32,8 +33,16 @@ _CACHE_TTL_BUFFER = 300
 
 
 def email_configured() -> bool:
-    """True when a Resend API key is available to actually send email."""
-    return bool(os.environ.get("RESEND_API_KEY") or getattr(Config, "RESEND_API_KEY", ""))
+    """True when a Brevo API key is available to actually send email."""
+    return bool(os.environ.get("BREVO_API_KEY") or getattr(Config, "BREVO_API_KEY", ""))
+
+
+def _sender_mail() -> str:
+    return (os.environ.get("SENDER_MAIL") or getattr(Config, "SENDER_MAIL", "") or "").strip()
+
+
+def _sender_name() -> str:
+    return (os.environ.get("SENDER_NAME") or getattr(Config, "SENDER_NAME", "") or "MANIT Attendance").strip()
 
 
 def _otp_key(purpose: str, email: str) -> str:
@@ -90,6 +99,7 @@ def clear_otp(email: str, purpose: str) -> None:
 
 
 def _build_otp_email(email: str, code: str, purpose: str) -> dict:
+    """Build the Brevo transactional-email payload (JSON body)."""
     subject = "Verify your email — MANIT Smart Attendance"
     action = {
         "student_registration": "complete your student registration",
@@ -112,20 +122,21 @@ def _build_otp_email(email: str, code: str, purpose: str) -> dict:
     </div>
     """
     return {
-        "from": os.environ.get("RESEND_FROM_EMAIL") or Config.RESEND_FROM_EMAIL,
-        "to": [email],
+        "sender": {"name": _sender_name(), "email": _sender_mail()},
+        "to": [{"email": email}],
         "subject": subject,
-        "html": html,
+        "htmlContent": html,
     }
 
 
 def send_otp_email(email: str, code: str, purpose: str) -> bool:
-    """Send an OTP via Resend. Returns True on success.
+    """Send an OTP via Brevo. Returns True on success.
 
-    If RESEND_API_KEY is not configured, logs the OTP to the console (dev
-    fallback) and returns False. Never raises — callers degrade gracefully.
+    If BREVO_API_KEY or the sender address is not configured, logs the OTP to the
+    console (dev fallback) and returns False. Never raises — callers degrade
+    gracefully so registration is never blocked by an email problem.
     """
-    # Never send real email during automated tests, even if RESEND_API_KEY is
+    # Never send real email during automated tests, even if BREVO_API_KEY is
     # present in the environment — keeps the suite hermetic and quota-safe.
     try:
         from flask import current_app, has_app_context
@@ -135,20 +146,23 @@ def send_otp_email(email: str, code: str, purpose: str) -> bool:
     except Exception:
         pass
 
-    api_key = os.environ.get("RESEND_API_KEY") or Config.RESEND_API_KEY
-    if not api_key:
+    api_key = os.environ.get("BREVO_API_KEY") or Config.BREVO_API_KEY
+    sender_mail = _sender_mail()
+    if not api_key or not sender_mail:
         logger.warning(
-            "RESEND_API_KEY not configured — OTP for %s (%s) is: %s", email, purpose, code
+            "Brevo not fully configured (api_key=%s, sender=%s) — OTP for %s (%s) is: %s",
+            bool(api_key), bool(sender_mail), email, purpose, code,
         )
         return False
 
     payload = _build_otp_email(email, code, purpose)
     request = urllib.request.Request(
-        RESEND_API_URL,
+        BREVO_API_URL,
         data=json.dumps(payload).encode("utf-8"),
         headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
+            "api-key": api_key,
+            "accept": "application/json",
+            "content-type": "application/json",
         },
         method="POST",
     )
@@ -157,7 +171,7 @@ def send_otp_email(email: str, code: str, purpose: str) -> bool:
             response.read()
             ok = 200 <= response.status < 300
             if not ok:
-                logger.error("Resend returned status %s for %s", response.status, email)
+                logger.error("Brevo returned status %s for %s", response.status, email)
             return ok
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -165,10 +179,10 @@ def send_otp_email(email: str, code: str, purpose: str) -> bool:
             detail = exc.read().decode("utf-8", "replace")[:300]
         except Exception:
             pass
-        logger.error("Resend HTTP %s sending to %s: %s", exc.code, email, detail)
+        logger.error("Brevo HTTP %s sending to %s: %s", exc.code, email, detail)
         return False
     except Exception as exc:  # network errors, timeouts, etc.
-        logger.error("Resend send failed for %s: %s", email, exc)
+        logger.error("Brevo send failed for %s: %s", email, exc)
         return False
 
 
