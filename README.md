@@ -10,7 +10,7 @@
 A full-stack, anti-proxy classroom attendance platform built for **Maulana Azad National Institute of Technology (MANIT), Bhopal**.
 
 **Live:** https://manit-attendance-1.onrender.com
-**Built by:** Sameer Sahu & Rajdeep Singh
+**Built by:** Sameer Sahu — with AI-assisted development (built using an AI coding agent)
 
 Attendance decides the 75% exam-eligibility rule at MANIT — but manual roll calls eat lecture time, and a forwarded QR screenshot can mark an absent student present. This system makes proxy attendance nearly impossible: signed QR codes that rotate every minute, roster-verified identities, official-email-only accounts, strict section isolation, and one-browser-per-account locks.
 
