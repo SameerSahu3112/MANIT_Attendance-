@@ -126,6 +126,15 @@ class RegisterEndpointTests(unittest.TestCase):
         )
         self.assertEqual(cur.fetchone()[0], 1)
 
+    def test_short_password_rejected_with_400(self):
+        # OWASP A07: minimum password length is 8 characters.
+        res = self._register({
+            "name": "Weak Pass", "roll_number": "26A001", "scholar_number": "2611A0001",
+            "email": "weak@stu.manit.ac.in", "section": "A", "password": "abc123",
+        })
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("8 characters", res.get_json()["message"])
+
     def test_student_registration_skips_email_verification(self):
         # Students register without OTP: the account is active immediately.
         res = self._register({

@@ -970,11 +970,11 @@ def professor_register():
             email=email
         ), 400
 
-    if len(password) < 6:
+    if len(password) < 8:
         return render_template(
             "professor_auth.html",
             active_tab="register",
-            error="Password must contain at least 6 characters.",
+            error="Password must contain at least 8 characters.",
             name=name,
             email=email
         ), 400
@@ -1150,11 +1150,11 @@ def student_register():
             **form_data
         ), 400
 
-    if len(password) < 6:
+    if len(password) < 8:
         return render_template(
             "student_auth.html",
             active_tab="register",
-            error="Password must contain at least 6 characters.",
+            error="Password must contain at least 8 characters.",
             **form_data
         ), 400
 
@@ -1264,7 +1264,7 @@ def change_password():
     confirm_password = request.form.get("confirm_password", "")
 
     if len(new_password) < 6:
-        return render_template("change_password.html", error="Password must have at least 6 characters.", success=None), 400
+        return render_template("change_password.html", error="Password must have at least 8 characters.", success=None), 400
     if new_password != confirm_password:
         return render_template("change_password.html", error="Passwords do not match.", success=None), 400
 
@@ -1815,8 +1815,8 @@ def api_professor_register():
     if not name or not email or not password:
         return jsonify({"success": False, "message": "All fields are required"}), 400
 
-    if len(password) < 6:
-        return jsonify({"success": False, "message": "Password must contain at least 6 characters"}), 400
+    if len(password) < 8:
+        return jsonify({"success": False, "message": "Password must contain at least 8 characters"}), 400
 
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
@@ -2016,8 +2016,8 @@ def api_student_register():
     if not name or not roll_number or not scholar_number or not email or not password:
         return jsonify({"success": False, "message": "All fields are required"}), 400
 
-    if len(password) < 6:
-        return jsonify({"success": False, "message": "Password must contain at least 6 characters"}), 400
+    if len(password) < 8:
+        return jsonify({"success": False, "message": "Password must contain at least 8 characters"}), 400
 
     if confirm_password and password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
@@ -2127,7 +2127,7 @@ def api_change_password():
     confirm_password = data.get("confirm_password") or ""
 
     if len(new_password) < 6:
-        return jsonify({"success": False, "message": "Password must have at least 6 characters"}), 400
+        return jsonify({"success": False, "message": "Password must have at least 8 characters"}), 400
     if confirm_password and new_password != confirm_password:
         return jsonify({"success": False, "message": "Passwords do not match"}), 400
 

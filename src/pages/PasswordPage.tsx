@@ -20,7 +20,7 @@ export function PasswordPage() {
     setError(null);
 
     if (newPassword.length < 6) {
-      setError('Password must have at least 6 characters.');
+      setError('Password must have at least 8 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
