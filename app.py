@@ -3355,6 +3355,23 @@ def api_wifi_config():
     })
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value):
+    """Neutralize spreadsheet formula injection in exported CSV cells.
+
+    A student could register with a name like ``=cmd|...`` or ``+HYPERLINK(...)``
+    which Excel/LibreOffice would execute when a professor opens the export.
+    Prefixing dangerous leading characters with a single quote forces the
+    cell to be treated as text.
+    """
+    text = "" if value is None else str(value)
+    if text and text[0] in _CSV_FORMULA_PREFIXES:
+        return "'" + text
+    return text
+
+
 @app.route("/api/export-attendance/<int:session_id>")
 @limiter.limit("15/minute", key_func=get_user_rate_limit_key)
 def export_attendance(session_id):
@@ -3405,11 +3422,11 @@ def export_attendance(session_id):
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["MANIT Attendance System - Official Classroom Attendance Roster"])
-    writer.writerow(["Subject", f"{sess['subject_code']} - {sess['subject_name']}"])
+    writer.writerow(["Subject", _csv_safe(f"{sess['subject_code']} - {sess['subject_name']}")])
     writer.writerow(["Section", session_section])
-    writer.writerow(["Session Code", sess["session_code"]])
+    writer.writerow(["Session Code", _csv_safe(sess["session_code"])])
     writer.writerow(["Date", str(sess["created_at"])])
-    writer.writerow(["Faculty", f"{sess['prof_name']} ({sess.get('professor_id_code') or 'N/A'})"])
+    writer.writerow(["Faculty", _csv_safe(f"{sess['prof_name']} ({sess.get('professor_id_code') or 'N/A'})")])
     writer.writerow(["Present Count", present_count, "Absent Count", absent_count, "Turnout", f"{turnout_pct}%"])
     writer.writerow([])
     writer.writerow(["S.No.", "Roll Number", "Scholar Number", "Student Name", "Section", "Email", "Status", "Verified Scan Time"])
@@ -3417,13 +3434,13 @@ def export_attendance(session_id):
     for idx, r in enumerate(rows, 1):
         writer.writerow([
             idx,
-            r["roll_number"] or "N/A",
-            r["scholar_number"] or "N/A",
-            r["name"],
-            r.get("section") or session_section,
-            r["email"],
-            r["status"],
-            str(r["scanned_at"]) if r.get("scanned_at") else "—",
+            _csv_safe(r["roll_number"] or "N/A"),
+            _csv_safe(r["scholar_number"] or "N/A"),
+            _csv_safe(r["name"]),
+            _csv_safe(r.get("section") or session_section),
+            _csv_safe(r["email"]),
+            _csv_safe(r["status"]),
+            _csv_safe(str(r["scanned_at"])) if r.get("scanned_at") else "—",
         ])
 
     output.seek(0)
